@@ -15,6 +15,27 @@
       "when": 1778865652334,
       "tag": "0001_true_vanisher",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1786965217242,
+      "tag": "0002_enable_search_extensions",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1786965225983,
+      "tag": "0003_search_tags_embeddings",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1786965239148,
+      "tag": "0004_embedding_hnsw_index",
+      "breakpoints": true
     }
   ]
 }

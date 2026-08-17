@@ -2,12 +2,15 @@
 
 import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
+import { generateArticleEmbedding } from "@/ai/embeddings";
 import { summarizeArticle } from "@/ai/summarize";
 import redis from "@/cache";
 import { authorizeUserToEditArticle } from "@/db/authz";
 import db from "@/db/index";
 import { articles } from "@/db/schema";
 import { ensureUserExists } from "@/db/sync-user";
+import { setArticleTags } from "@/lib/data/tags";
+import { parseTagInput } from "@/lib/tags";
 import { stackServerApp } from "@/stack/server";
 
 export type CreateArticleInput = {
@@ -15,13 +18,55 @@ export type CreateArticleInput = {
   content: string;
   authorId: string;
   imageUrl?: string;
+  /** Comma-separated tag field from the editor, e.g. "react, caching". */
+  tags?: string;
 };
 
 export type UpdateArticleInput = {
   title?: string;
   content?: string;
   imageUrl?: string;
+  tags?: string;
 };
+
+/**
+ * Attach tags and refresh the search embedding for an article. Both are
+ * enhancements to the article itself, so a failure here is logged and
+ * swallowed rather than failing the user's save.
+ */
+async function syncTagsAndEmbedding(
+  articleId: number,
+  input: {
+    title: string;
+    content: string;
+    summary?: string | null;
+    tags?: string;
+  },
+) {
+  try {
+    const parsed = parseTagInput(input.tags);
+    const applied = await setArticleTags(articleId, parsed);
+
+    const embedding = await generateArticleEmbedding({
+      title: input.title,
+      content: input.content,
+      summary: input.summary,
+      tags: applied.map((tag) => tag.name),
+    });
+
+    if (embedding) {
+      await db
+        .update(articles)
+        .set({ embedding })
+        .where(eq(articles.id, articleId));
+    }
+  } catch (err) {
+    console.warn(
+      `⚠️ Failed to sync tags/embedding for article ${articleId}`,
+      err,
+    );
+  }
+}
 
 export async function createArticle(data: CreateArticleInput) {
   const user = await stackServerApp.getUser();
@@ -50,6 +95,16 @@ export async function createArticle(data: CreateArticleInput) {
     .returning({ id: articles.id });
 
   const articleId = response[0]?.id;
+
+  if (articleId) {
+    await syncTagsAndEmbedding(articleId, {
+      title: data.title,
+      content: data.content,
+      summary,
+      tags: data.tags,
+    });
+  }
+
   // delete all the articles from redis cache, so that next time when we fetch the articles, it will be a cache miss and we will get the updated list of articles including the newly created one.
   redis.del("articles:all");
   return { success: true, message: "Article create logged", id: articleId };
@@ -80,6 +135,16 @@ export async function updateArticle(id: string, data: UpdateArticleInput) {
       summary: summary ?? undefined,
     })
     .where(eq(articles.id, +id));
+
+  await syncTagsAndEmbedding(+id, {
+    title: data.title ?? "",
+    content: data.content ?? "",
+    summary,
+    tags: data.tags,
+  });
+
+  // Keep the cached list in step with the edit.
+  redis.del("articles:all");
 
   return { success: true, message: `Article ${id} update logged` };
 }

@@ -11,10 +11,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MAX_TAGS_PER_ARTICLE, parseTagInput } from "@/lib/tags";
 
 interface WikiEditorProps {
   initialTitle?: string;
   initialContent?: string;
+  /** Comma-separated tag names, e.g. "React, Caching". */
+  initialTags?: string;
   isEditing?: boolean;
   articleId?: string;
   userId?: string;
@@ -28,16 +31,21 @@ interface FormErrors {
 export default function WikiEditor({
   initialTitle = "",
   initialContent = "",
+  initialTags = "",
   isEditing = false,
   articleId,
   userId = "user-1",
 }: WikiEditorProps) {
   const [title, setTitle] = useState(initialTitle);
   const [content, setContent] = useState(initialContent);
+  const [tags, setTags] = useState(initialTags);
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const router = useRouter();
+
+  // Preview of what will actually be stored (deduped, slugified, capped).
+  const parsedTags = parseTagInput(tags);
 
   // Validate form
   const validateForm = (): boolean => {
@@ -95,6 +103,7 @@ export default function WikiEditor({
         content: content.trim(),
         imageUrl,
         authorId: userId,
+        tags: tags.trim(),
       };
 
       if (isEditing && articleId) {
@@ -164,6 +173,43 @@ export default function WikiEditor({
               {errors.title && (
                 <p className="text-sm text-destructive">{errors.title}</p>
               )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Tags Section */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Tags</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              <Label htmlFor="tags">
+                Tags (comma separated, up to {MAX_TAGS_PER_ARTICLE})
+              </Label>
+              <Input
+                id="tags"
+                name="tags"
+                type="text"
+                placeholder="e.g. React, Caching, Server Components"
+                value={tags}
+                onChange={(e) => setTags(e.target.value)}
+              />
+              {parsedTags.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {parsedTags.map((tag) => (
+                    <span
+                      key={tag.slug}
+                      className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground"
+                    >
+                      {tag.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Tags group related articles and improve search results.
+              </p>
             </div>
           </CardContent>
         </Card>

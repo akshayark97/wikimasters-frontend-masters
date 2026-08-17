@@ -1,4 +1,6 @@
 import WikiEditor from "@/components/wiki-editor";
+import { getTagsForArticle } from "@/lib/data/tags";
+import { formatTagInput } from "@/lib/tags";
 import { stackServerApp } from "@/stack/server";
 
 interface EditArticlePageProps {
@@ -43,10 +45,16 @@ This would normally be fetched from your API.`,
         }
       : {};
 
+  // Pre-fill the tag field with the tags the article already has.
+  const existingTags = Number.isNaN(Number(id))
+    ? []
+    : await getTagsForArticle(Number(id));
+
   return (
     <WikiEditor
       initialTitle={mockData.title}
       initialContent={mockData.content}
+      initialTags={formatTagInput(existingTags)}
       isEditing={true}
       articleId={id}
     />

@@ -1,5 +1,6 @@
 import { UserButton } from "@stackframe/stack";
 import Link from "next/link";
+import SearchBar from "@/components/search/search-bar";
 import { Button } from "@/components/ui/button";
 import {
   NavigationMenu,
@@ -21,7 +22,16 @@ export default async function NavBar() {
           >
             Wikimasters
           </Link>
+          <Link
+            href="/tags"
+            className="ml-4 hidden text-sm text-muted-foreground transition-colors hover:text-foreground sm:inline"
+          >
+            Tags
+          </Link>
         </div>
+
+        <SearchBar className="mx-4 hidden max-w-xs flex-1 md:block" />
+
         <NavigationMenu>
           <NavigationMenuList className="flex items-center gap-2">
             {user ? (

@@ -12,6 +12,7 @@
     "lint:fix": "biome check --write",
     "format": "biome format --write",
     "db:seed": "tsx src/db/seed.ts",
+    "db:embed": "tsx src/scripts/embed-articles.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "test": "vitest --run",

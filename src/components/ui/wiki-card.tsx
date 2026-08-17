@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { type TagChip, TagChips } from "@/components/tags/tag-chips";
 import {
   Card,
   CardContent,
@@ -14,6 +15,7 @@ interface WikiCardProps {
   date: string;
   summary: string;
   href: string;
+  tags?: TagChip[];
 }
 
 export function WikiCard({
@@ -22,6 +24,7 @@ export function WikiCard({
   date,
   summary,
   href,
+  tags = [],
 }: WikiCardProps) {
   return (
     <Card>
@@ -35,6 +38,7 @@ export function WikiCard({
       </CardHeader>
       <CardContent className="py-0">
         <CardDescription>{summary}</CardDescription>
+        <TagChips tags={tags} className="mt-3" />
       </CardContent>
       <CardFooter className="pt-2">
         <Link

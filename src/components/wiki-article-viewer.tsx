@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { deleteArticleForm } from "@/app/actions/articles";
 import { incrementPageViews } from "@/app/actions/pageviews";
+import { type TagChip, TagChips } from "@/components/tags/tag-chips";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -31,11 +32,13 @@ interface ViewerArticle {
 interface WikiArticleViewerProps {
   article: ViewerArticle;
   canEdit?: boolean;
+  tags?: TagChip[];
 }
 
 export default function WikiArticleViewer({
   article,
   canEdit = false,
+  tags = [],
 }: WikiArticleViewerProps) {
   // local state to show updated pageviews after increment
   const [localPageviews, setLocalPageviews] = useState<number | null>(null);
@@ -97,6 +100,8 @@ export default function WikiArticleViewer({
               <span className="ml-1">views</span>
             </div>
           </div>
+
+          <TagChips tags={tags} className="mt-4" />
         </div>
 
         {/* Edit Button - Only shown if user has edit permissions */}
