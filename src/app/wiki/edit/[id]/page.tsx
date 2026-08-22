@@ -1,3 +1,4 @@
+import PresenceBar from "@/components/presence/presence-bar";
 import WikiEditor from "@/components/wiki-editor";
 import { getTagsForArticle } from "@/lib/data/tags";
 import { formatTagInput } from "@/lib/tags";
@@ -51,12 +52,20 @@ This would normally be fetched from your API.`,
     : await getTagsForArticle(Number(id));
 
   return (
-    <WikiEditor
-      initialTitle={mockData.title}
-      initialContent={mockData.content}
-      initialTags={formatTagInput(existingTags)}
-      isEditing={true}
-      articleId={id}
-    />
+    <>
+      {!Number.isNaN(Number(id)) && (
+        <div className="mx-auto max-w-4xl px-4 pb-2">
+          <PresenceBar articleId={Number(id)} mode="editing" />
+        </div>
+      )}
+
+      <WikiEditor
+        initialTitle={mockData.title}
+        initialContent={mockData.content}
+        initialTags={formatTagInput(existingTags)}
+        isEditing={true}
+        articleId={id}
+      />
+    </>
   );
 }

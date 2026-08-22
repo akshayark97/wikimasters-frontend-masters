@@ -52,6 +52,18 @@ both degrade to `null`, so articles still save. They just get no summary, and
 stay out of related-article results until `npm run db:embed` is run somewhere
 that can reach Ollama.
 
+## Collaboration
+
+- **Discussion** — a flat comment thread under each article. Anyone can read;
+  signing in is needed to post, and you can delete your own comments.
+- **Revision history** (`/wiki/[id]/history`) — every edit snapshots the
+  previous version, shown as a line diff with a `+n −n` summary.
+- **Presence** — who else is viewing or editing an article, from a Redis
+  heartbeat polled every 5s. Needs the Upstash env vars; without them the
+  indicator just stays hidden.
+- **Templates** — `/wiki/edit/new?template=<slug>` pre-fills the editor.
+  Defined in `src/lib/templates.ts`; add one by appending to that array.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

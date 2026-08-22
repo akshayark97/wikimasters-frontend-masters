@@ -9,6 +9,7 @@ import { authorizeUserToEditArticle } from "@/db/authz";
 import db from "@/db/index";
 import { articles } from "@/db/schema";
 import { ensureUserExists } from "@/db/sync-user";
+import { recordRevision } from "@/lib/data/revisions";
 import { setArticleTags } from "@/lib/data/tags";
 import { parseTagInput } from "@/lib/tags";
 import { stackServerApp } from "@/stack/server";
@@ -108,6 +109,15 @@ export async function updateArticle(id: string, data: UpdateArticleInput) {
   }
 
   console.log("📝 updateArticle called:", { id, ...data });
+
+  // Snapshot the current version before overwriting it, so /wiki/[id]/history
+  // can diff what this edit changed. History is a nice-to-have, so a failure
+  // here is logged rather than blocking the edit.
+  try {
+    await recordRevision(+id, user.id);
+  } catch (err) {
+    console.warn(`⚠️ Failed to record a revision for ${id}`, err);
+  }
 
   /** uncomment where you got openai api key from vercel */
   const summary = await summarizeArticle(data.title || "", data.content || "");

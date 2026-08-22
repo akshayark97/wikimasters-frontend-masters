@@ -43,6 +43,13 @@
       "when": 1787419442836,
       "tag": "0005_embedding_dimensions_768",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1787431328125,
+      "tag": "0006_comments_and_revisions",
+      "breakpoints": true
     }
   ]
 }

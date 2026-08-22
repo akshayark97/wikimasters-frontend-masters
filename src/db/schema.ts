@@ -92,6 +92,48 @@ export const articleTags = pgTable(
   ],
 );
 
+/** Flat discussion thread under an article. */
+export const comments = pgTable(
+  "comments",
+  {
+    id: serial("id").primaryKey(),
+    articleId: integer("article_id")
+      .notNull()
+      .references(() => articles.id, { onDelete: "cascade" }),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => usersSync.id),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { mode: "string" })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [index("comments_article_id_idx").on(table.articleId)],
+);
+
+/**
+ * A snapshot of an article as it was *before* an edit. Written by
+ * updateArticle, so the newest revision is the previous version and the
+ * article row itself is the current one.
+ */
+export const articleRevisions = pgTable(
+  "article_revisions",
+  {
+    id: serial("id").primaryKey(),
+    articleId: integer("article_id")
+      .notNull()
+      .references(() => articles.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    content: text("content").notNull(),
+    // Null when the editing user is no longer in usersSync.
+    authorId: text("author_id").references(() => usersSync.id),
+    createdAt: timestamp("created_at", { mode: "string" })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [index("article_revisions_article_id_idx").on(table.articleId)],
+);
+
 // add this
 export const usersSync = pgTable("usersSync", {
   id: text("id").primaryKey(), // Stack Auth user ID
@@ -99,7 +141,14 @@ export const usersSync = pgTable("usersSync", {
   email: text("email"),
 });
 
-const schema = { articles, tags, articleTags, usersSync };
+const schema = {
+  articles,
+  tags,
+  articleTags,
+  comments,
+  articleRevisions,
+  usersSync,
+};
 export default schema;
 
 export type Article = typeof articles.$inferSelect;
@@ -107,4 +156,6 @@ export type NewArticle = typeof articles.$inferInsert;
 export type Tag = typeof tags.$inferSelect;
 export type NewTag = typeof tags.$inferInsert;
 export type ArticleTag = typeof articleTags.$inferSelect;
+export type Comment = typeof comments.$inferSelect;
+export type ArticleRevision = typeof articleRevisions.$inferSelect;
 export type User = typeof usersSync.$inferSelect;
