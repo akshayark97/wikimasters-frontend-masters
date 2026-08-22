@@ -12,6 +12,11 @@
 
 # testing
 /coverage
+/test-results
+/playwright-report
+.test-server-pid.json
+# Saved browser session used by the e2e suite — contains a real auth token.
+/playwright/.auth
 
 # next.js
 /.next/

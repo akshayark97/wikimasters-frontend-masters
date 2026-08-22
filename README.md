@@ -20,11 +20,20 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
-## Features
+## Search & Discovery
 
-- [Search & Discovery](docs/search-and-discovery.md) — Postgres full-text
-  search, tags/categories, and embedding-based related articles. Run
-  `npm run db:migrate` (and optionally `npm run db:embed`) to enable it.
+Three features, all on Postgres — no external search service:
+
+- **Full-text search** (`/search`) — a generated, weighted `tsvector` column on
+  `articles` with a GIN index, queried with `websearch_to_tsquery`.
+- **Tags** (`/tags`) — `tags` + `article_tags`, edited as a comma-separated
+  field in the article editor.
+- **Related articles** — pgvector embeddings with an HNSW cosine index, shown
+  at the bottom of an article page.
+
+Run `npm run db:migrate` to create the tables, columns and indexes. Related
+articles additionally need `AI_GATEWAY_API_KEY`; new articles are embedded on
+save, and `npm run db:embed` backfills the ones written before that.
 
 ## Learn More
 

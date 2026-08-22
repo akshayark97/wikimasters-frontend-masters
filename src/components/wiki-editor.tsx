@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { MAX_TAGS_PER_ARTICLE, parseTagInput } from "@/lib/tags";
+import { MAX_TAGS_PER_ARTICLE } from "@/lib/tags";
 
 interface WikiEditorProps {
   initialTitle?: string;
@@ -43,9 +43,6 @@ export default function WikiEditor({
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const router = useRouter();
-
-  // Preview of what will actually be stored (deduped, slugified, capped).
-  const parsedTags = parseTagInput(tags);
 
   // Validate form
   const validateForm = (): boolean => {
@@ -195,18 +192,6 @@ export default function WikiEditor({
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
               />
-              {parsedTags.length > 0 && (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {parsedTags.map((tag) => (
-                    <span
-                      key={tag.slug}
-                      className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground"
-                    >
-                      {tag.name}
-                    </span>
-                  ))}
-                </div>
-              )}
               <p className="text-xs text-muted-foreground">
                 Tags group related articles and improve search results.
               </p>

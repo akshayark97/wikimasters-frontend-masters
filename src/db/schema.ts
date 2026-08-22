@@ -55,8 +55,8 @@ export const articles = pgTable(
       (): SQL =>
         sql`setweight(to_tsvector('english', coalesce(${articles.title}, '')), 'A') || setweight(to_tsvector('english', coalesce(${articles.summary}, '')), 'B') || setweight(to_tsvector('english', coalesce(${articles.content}, '')), 'C')`,
     ),
-    // Null until the article has been embedded; related-articles falls back to
-    // tags + full-text when it is missing.
+    // Null until the article has been embedded (on save, or via `npm run
+    // db:embed`). Articles without one are skipped by related-article search.
     embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }),
   },
   (table) => [

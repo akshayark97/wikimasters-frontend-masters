@@ -30,30 +30,19 @@ export type UpdateArticleInput = {
 };
 
 /**
- * Attach tags and refresh the search embedding for an article. Both are
- * enhancements to the article itself, so a failure here is logged and
- * swallowed rather than failing the user's save.
+ * Save the article's tags and its embedding for related-article search. Both
+ * are extras on top of the article, so a failure here is logged rather than
+ * failing the author's save.
  */
 async function syncTagsAndEmbedding(
   articleId: number,
-  input: {
-    title: string;
-    content: string;
-    summary?: string | null;
-    tags?: string;
-  },
+  article: { title: string; content: string; summary?: string | null },
+  tags?: string,
 ) {
   try {
-    const parsed = parseTagInput(input.tags);
-    const applied = await setArticleTags(articleId, parsed);
+    await setArticleTags(articleId, parseTagInput(tags));
 
-    const embedding = await generateArticleEmbedding({
-      title: input.title,
-      content: input.content,
-      summary: input.summary,
-      tags: applied.map((tag) => tag.name),
-    });
-
+    const embedding = await generateArticleEmbedding(article);
     if (embedding) {
       await db
         .update(articles)
@@ -61,10 +50,7 @@ async function syncTagsAndEmbedding(
         .where(eq(articles.id, articleId));
     }
   } catch (err) {
-    console.warn(
-      `⚠️ Failed to sync tags/embedding for article ${articleId}`,
-      err,
-    );
+    console.warn(`⚠️ Failed to save tags/embedding for ${articleId}`, err);
   }
 }
 
@@ -97,12 +83,11 @@ export async function createArticle(data: CreateArticleInput) {
   const articleId = response[0]?.id;
 
   if (articleId) {
-    await syncTagsAndEmbedding(articleId, {
-      title: data.title,
-      content: data.content,
-      summary,
-      tags: data.tags,
-    });
+    await syncTagsAndEmbedding(
+      articleId,
+      { title: data.title, content: data.content, summary },
+      data.tags,
+    );
   }
 
   // delete all the articles from redis cache, so that next time when we fetch the articles, it will be a cache miss and we will get the updated list of articles including the newly created one.
@@ -136,12 +121,11 @@ export async function updateArticle(id: string, data: UpdateArticleInput) {
     })
     .where(eq(articles.id, +id));
 
-  await syncTagsAndEmbedding(+id, {
-    title: data.title ?? "",
-    content: data.content ?? "",
-    summary,
-    tags: data.tags,
-  });
+  await syncTagsAndEmbedding(
+    +id,
+    { title: data.title ?? "", content: data.content ?? "", summary },
+    data.tags,
+  );
 
   // Keep the cached list in step with the edit.
   redis.del("articles:all");

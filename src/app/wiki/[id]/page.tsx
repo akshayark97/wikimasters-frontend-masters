@@ -1,5 +1,4 @@
 import { notFound, redirect } from "next/navigation";
-import { Suspense } from "react";
 import RelatedArticles from "@/components/related-articles";
 import WikiArticleViewer from "@/components/wiki-article-viewer";
 import { authorizeUserToEditArticle } from "@/db/authz";
@@ -54,10 +53,7 @@ export default async function ViewArticlePage({
     <>
       <WikiArticleViewer article={article} canEdit={canEdit} tags={tags} />
       <div className="container mx-auto max-w-4xl px-4 pb-12">
-        {/* Streamed separately so the vector lookup never blocks the article. */}
-        <Suspense fallback={null}>
-          <RelatedArticles articleId={article.id} />
-        </Suspense>
+        <RelatedArticles articleId={article.id} />
       </div>
     </>
   );
