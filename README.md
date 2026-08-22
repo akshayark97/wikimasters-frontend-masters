@@ -31,9 +31,26 @@ Three features, all on Postgres — no external search service:
 - **Related articles** — pgvector embeddings with an HNSW cosine index, shown
   at the bottom of an article page.
 
-Run `npm run db:migrate` to create the tables, columns and indexes. Related
-articles additionally need `AI_GATEWAY_API_KEY`; new articles are embedded on
-save, and `npm run db:embed` backfills the ones written before that.
+Run `npm run db:migrate` to create the tables, columns and indexes.
+
+### Local AI (no API key, no cost)
+
+Summaries and related-article embeddings both run against a local
+[Ollama](https://ollama.com), configured in `src/ai/ollama.ts`:
+
+```bash
+ollama pull gemma3             # article summaries
+ollama pull nomic-embed-text   # embeddings for related articles (768 dims)
+npm run db:embed               # backfill embeddings for existing articles
+```
+
+New articles are summarized and embedded on save. Set `OLLAMA_URL` to point at
+an Ollama running somewhere other than this machine.
+
+Neither is required: wherever Ollama isn't reachable — a Vercel deployment, CI —
+both degrade to `null`, so articles still save. They just get no summary, and
+stay out of related-article results until `npm run db:embed` is run somewhere
+that can reach Ollama.
 
 ## Learn More
 

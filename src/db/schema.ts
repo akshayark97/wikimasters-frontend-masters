@@ -25,10 +25,11 @@ const tsvector = customType<{ data: string; driverData: string }>({
 
 /**
  * Dimensions of the embedding model used for related-article search.
- * Must match EMBEDDING_MODEL in src/ai/embeddings.ts — changing one without the
- * other requires a migration and a re-embed of every article.
+ * Must match EMBEDDING_MODEL in src/ai/ollama.ts — nomic-embed-text emits 768.
+ * Changing one without the other requires a migration and a re-embed of every
+ * article.
  */
-export const EMBEDDING_DIMENSIONS = 1536;
+export const EMBEDDING_DIMENSIONS = 768;
 
 export const articles = pgTable(
   "articles",
