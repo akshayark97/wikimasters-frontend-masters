@@ -5,7 +5,10 @@ import { redirect } from "next/navigation";
 import { generateArticleEmbedding } from "@/ai/embeddings";
 import { summarizeArticle } from "@/ai/summarize";
 import redis from "@/cache";
-import { authorizeUserToEditArticle } from "@/db/authz";
+import {
+  authorizeUserToDeleteArticle,
+  authorizeUserToEditArticle,
+} from "@/db/authz";
 import db from "@/db/index";
 import { articles } from "@/db/schema";
 import { ensureUserExists } from "@/db/sync-user";
@@ -149,7 +152,8 @@ export async function deleteArticle(id: string) {
     throw new Error("❌ Unauthorized");
   }
 
-  if (!(await authorizeUserToEditArticle(user.id, +id))) {
+  // Narrower than editing on purpose — deleting an article is not undoable.
+  if (!(await authorizeUserToDeleteArticle(user.id, +id))) {
     throw new Error(
       "❌ Forbidden: You do not have permission to delete this article.",
     );

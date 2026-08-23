@@ -16,12 +16,11 @@ export default async function EditArticlePage({
 }: EditArticlePageProps) {
   const { id } = await params;
 
-  const user = await stackServerApp.getUser({ or: "redirect" });
-
-  // we'll uncomment this later when the articles have real IDs
-  if (user.id !== id) {
-    stackServerApp.redirectToHome();
-  }
+  // Signing in is the only requirement to open the editor — anyone may improve
+  // an article. What a save is actually allowed to do is decided server-side by
+  // authorizeUserToEditArticle, which is where the rule belongs; a check here
+  // could only ever be a convenience.
+  await stackServerApp.getUser({ or: "redirect" });
 
   // The shared editing session seeds its document from the saved article, so
   // the form has to open on that same text — starting from the placeholder

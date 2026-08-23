@@ -32,12 +32,15 @@ interface ViewerArticle {
 interface WikiArticleViewerProps {
   article: ViewerArticle;
   canEdit?: boolean;
+  /** Separate from `canEdit`: anyone signed in may edit, only the author may delete. */
+  canDelete?: boolean;
   tags?: TagChip[];
 }
 
 export default function WikiArticleViewer({
   article,
   canEdit = false,
+  canDelete = false,
   tags = [],
 }: WikiArticleViewerProps) {
   // local state to show updated pageviews after increment
@@ -115,17 +118,19 @@ export default function WikiArticleViewer({
             </Link>
 
             {/* Delete form calls the server action wrapper */}
-            <form action={deleteArticleForm}>
-              <input type="hidden" name="id" value={String(article.id)} />
-              <Button
-                type="submit"
-                variant="destructive"
-                className="ml-2 cursor-pointer"
-              >
-                <Trash className="h-4 w-4 mr-2" />
-                Delete
-              </Button>
-            </form>
+            {canDelete && (
+              <form action={deleteArticleForm}>
+                <input type="hidden" name="id" value={String(article.id)} />
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  className="ml-2 cursor-pointer"
+                >
+                  <Trash className="h-4 w-4 mr-2" />
+                  Delete
+                </Button>
+              </form>
+            )}
           </div>
         )}
       </div>
@@ -258,17 +263,19 @@ export default function WikiArticleViewer({
               </Button>
             </Link>
 
-            <form action={deleteArticleForm}>
-              <input type="hidden" name="id" value={String(article.id)} />
-              <Button
-                type="submit"
-                variant="destructive"
-                className="cursor-pointer"
-              >
-                <Trash className="h-4 w-4 mr-2" />
-                Delete
-              </Button>
-            </form>
+            {canDelete && (
+              <form action={deleteArticleForm}>
+                <input type="hidden" name="id" value={String(article.id)} />
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  className="cursor-pointer"
+                >
+                  <Trash className="h-4 w-4 mr-2" />
+                  Delete
+                </Button>
+              </form>
+            )}
           </div>
         )}
       </div>

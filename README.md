@@ -85,13 +85,24 @@ Worth knowing:
   instant one can lose, the author's own document still holds the edit and
   re-sends it within about a second. `test/unit/collab-room.test.ts` pins this
   down, along with convergence and the single-seed rule.
-- **Only the article's author can join**, because `authorizeUserToEditArticle`
-  restricts editing to the author and the room reuses that check. Today that
-  means your own tabs and devices stay in sync. Widening that function to any
-  signed-in user turns this into multi-person editing with no other change.
+- **Anyone signed in can join**, because that is who may edit — see below.
 - **The editor never goes network-idle** while it is open, so Playwright's
   `waitForLoadState("networkidle")` will hang on it — wait on a web assertion
   instead.
+
+## Who can change what
+
+Editing and deleting are asked separately, in `src/db/authz.ts`:
+
+- **Editing an article is open to any signed-in user.** It's a wiki, and every
+  save snapshots the previous version into `article_revisions`, so a bad edit
+  is visible in the history and can be put back.
+- **Deleting one stays with its author.** A delete cascades the article's
+  comments and revisions with it and nothing brings them back, so it is not
+  handed to passers-by along with the edit rights.
+
+The article page asks both questions and shows the Delete button only to
+whoever may actually use it. `test/unit/authz.test.ts` pins the two apart.
 
 ## Learn More
 

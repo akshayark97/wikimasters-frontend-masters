@@ -3,10 +3,11 @@ import { expect, type Page, test } from "@playwright/test";
 /**
  * Two editors on one article, in two real pages.
  *
- * Both pages share the test's browser context, so they are the same signed-in
- * person on two devices — which is also the only shape collaboration can take
- * while `authorizeUserToEditArticle` restricts editing to the article's author.
- * Open editing up and this same test covers two people unchanged.
+ * Editing is open to any signed-in user, so this is genuinely two people in
+ * production. The suite has one set of test credentials, so both pages here
+ * share the browser context — the same person on two devices. Nothing in the
+ * sync path distinguishes the two cases: the room is keyed by article, and
+ * each page holds its own document and runs its own loop.
  */
 
 const editorContent = (page: Page) =>

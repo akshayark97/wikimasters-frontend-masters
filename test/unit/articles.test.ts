@@ -170,7 +170,9 @@ describe("Article Actions", () => {
 
   describe("deleteArticle", () => {
     beforeEach(() => {
-      vi.mocked(authz.authorizeUserToEditArticle).mockResolvedValue(true);
+      // Deleting has its own check — editing is open to any signed-in user,
+      // deleting stays with the author.
+      vi.mocked(authz.authorizeUserToDeleteArticle).mockResolvedValue(true);
     });
 
     it("should delete an article when user is authorized", async () => {
@@ -187,7 +189,7 @@ describe("Article Actions", () => {
         success: true,
         message: "Article 1 delete logged (stub)",
       });
-      expect(authz.authorizeUserToEditArticle).toHaveBeenCalledWith(
+      expect(authz.authorizeUserToDeleteArticle).toHaveBeenCalledWith(
         mockUser.id,
         1,
       );
@@ -201,8 +203,8 @@ describe("Article Actions", () => {
       expect(db.delete).not.toHaveBeenCalled();
     });
 
-    it("should throw error when user is not authorized to delete", async () => {
-      vi.mocked(authz.authorizeUserToEditArticle).mockResolvedValue(false);
+    it("should throw error when user is not the author", async () => {
+      vi.mocked(authz.authorizeUserToDeleteArticle).mockResolvedValue(false);
 
       await expect(deleteArticle("1")).rejects.toThrow("Forbidden");
       expect(db.delete).not.toHaveBeenCalled();
