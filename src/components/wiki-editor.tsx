@@ -7,10 +7,12 @@ import type React from "react";
 import { useState } from "react";
 import { createArticle, updateArticle } from "@/app/actions/articles";
 import { uploadFile } from "@/app/actions/upload";
+import CollabStatusBadge from "@/components/collab/collab-status";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useCollabFields } from "@/lib/collab/use-collab-fields";
 import { MAX_TAGS_PER_ARTICLE } from "@/lib/tags";
 
 interface WikiEditorProps {
@@ -36,8 +38,24 @@ export default function WikiEditor({
   articleId,
   userId = "user-1",
 }: WikiEditorProps) {
-  const [title, setTitle] = useState(initialTitle);
-  const [content, setContent] = useState(initialContent);
+  // Title and content are shared with anyone else editing this article; on the
+  // new-article page there is nothing to share yet, so they stay local.
+  const collabArticleId =
+    isEditing && articleId && Number.isInteger(Number(articleId))
+      ? Number(articleId)
+      : null;
+  const {
+    title,
+    setTitle,
+    content,
+    setContent,
+    status: collabStatus,
+  } = useCollabFields({
+    articleId: collabArticleId,
+    initialTitle,
+    initialContent,
+  });
+
   const [tags, setTags] = useState(initialTags);
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -206,7 +224,10 @@ export default function WikiEditor({
           </CardHeader>
           <CardContent>
             <div className="space-y-2">
-              <Label htmlFor="content">Content (Markdown) *</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="content">Content (Markdown) *</Label>
+                <CollabStatusBadge status={collabStatus} />
+              </div>
               <div
                 className={`border rounded-md ${
                   errors.content ? "border-destructive" : ""

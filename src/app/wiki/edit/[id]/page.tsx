@@ -1,5 +1,6 @@
 import PresenceBar from "@/components/presence/presence-bar";
 import WikiEditor from "@/components/wiki-editor";
+import { getArticleById } from "@/lib/data/articles";
 import { getTagsForArticle } from "@/lib/data/tags";
 import { formatTagInput } from "@/lib/tags";
 import { stackServerApp } from "@/stack/server";
@@ -22,10 +23,18 @@ export default async function EditArticlePage({
     stackServerApp.redirectToHome();
   }
 
-  // In a real app, you would fetch the article data here
-  // For now, we'll just show some mock data if it's not "new"
+  // The shared editing session seeds its document from the saved article, so
+  // the form has to open on that same text — starting from the placeholder
+  // below would mean the first sync visibly replaced whatever you were shown,
+  // and could push the placeholder into everyone else's editor.
+  const article = Number.isInteger(Number(id))
+    ? await getArticleById(Number(id))
+    : null;
+
+  // Falls back to the original scaffold when there is no such article.
   const mockData =
-    id !== "new"
+    article ??
+    (id !== "new"
       ? {
           title: `Sample Article ${id}`,
           content: `# Sample Article ${id}
@@ -44,7 +53,7 @@ console.log("Hello from article ${id}");
 
 This would normally be fetched from your API.`,
         }
-      : {};
+      : {});
 
   // Pre-fill the tag field with the tags the article already has.
   const existingTags = Number.isNaN(Number(id))

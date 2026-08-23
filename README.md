@@ -63,6 +63,35 @@ that can reach Ollama.
   indicator just stays hidden.
 - **Templates** — `/wiki/edit/new?template=<slug>` pre-fills the editor.
   Defined in `src/lib/templates.ts`; add one by appending to that array.
+- **Live co-editing** — the title and body of a saved article are a shared
+  [Yjs](https://yjs.dev) document, so two people editing at once merge instead
+  of overwriting each other. The new-article page stays purely local.
+
+### How co-editing works
+
+The whole merged document lives under one Redis key per article. Each editor
+POSTs to `/api/collab/[id]` every 600ms, sending what the server has not seen
+and receiving what it has not seen — the Yjs sync protocol over plain polling.
+That buys convergence without a WebSocket server, a second deploy target, or a
+third-party realtime service; the cost is that edits land in about half a
+second rather than instantly.
+
+Worth knowing:
+
+- **The room is a session, not storage.** Postgres remains the durable copy;
+  the Redis key expires an hour after the last activity. Unsaved work still
+  needs someone to press Save, exactly as before.
+- **Recovery takes two ticks.** If two servers write the key at the same
+  instant one can lose, the author's own document still holds the edit and
+  re-sends it within about a second. `test/unit/collab-room.test.ts` pins this
+  down, along with convergence and the single-seed rule.
+- **Only the article's author can join**, because `authorizeUserToEditArticle`
+  restricts editing to the author and the room reuses that check. Today that
+  means your own tabs and devices stay in sync. Widening that function to any
+  signed-in user turns this into multi-person editing with no other change.
+- **The editor never goes network-idle** while it is open, so Playwright's
+  `waitForLoadState("networkidle")` will hang on it — wait on a web assertion
+  instead.
 
 ## Learn More
 
