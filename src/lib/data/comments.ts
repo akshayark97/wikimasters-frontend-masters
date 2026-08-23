@@ -27,11 +27,3 @@ export async function getComments(
     .where(eq(comments.articleId, articleId))
     .orderBy(desc(comments.createdAt));
 }
-
-export async function getCommentCount(articleId: number): Promise<number> {
-  const rows = await db
-    .select({ id: comments.id })
-    .from(comments)
-    .where(eq(comments.articleId, articleId));
-  return rows.length;
-}
