@@ -27,6 +27,31 @@ export async function getRevisions(articleId: number): Promise<Revision[]> {
 }
 
 /**
+ * One revision by id, with the article it belongs to. Callers restoring a
+ * revision must check `articleId` themselves — the id alone doesn't prove the
+ * revision belongs to the article the request names.
+ */
+export async function getRevision(
+  revisionId: number,
+): Promise<(Revision & { articleId: number }) | null> {
+  const [revision] = await db
+    .select({
+      id: articleRevisions.id,
+      articleId: articleRevisions.articleId,
+      title: articleRevisions.title,
+      content: articleRevisions.content,
+      createdAt: articleRevisions.createdAt,
+      author: usersSync.name,
+    })
+    .from(articleRevisions)
+    .leftJoin(usersSync, eq(usersSync.id, articleRevisions.authorId))
+    .where(eq(articleRevisions.id, revisionId))
+    .limit(1);
+
+  return revision ?? null;
+}
+
+/**
  * Snapshot the article as it stands now, before an edit overwrites it.
  * Returns silently if the article has gone — the caller is mid-update and a
  * missing snapshot must never fail the save.

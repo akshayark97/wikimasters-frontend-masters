@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import RevertButton from "@/components/revisions/revert-button";
 import { getArticleById } from "@/lib/data/articles";
 import { getRevisions } from "@/lib/data/revisions";
 import { diffLines, diffStat } from "@/lib/diff";
+import { stackServerApp } from "@/stack/server";
 
 interface HistoryPageProps {
   params: Promise<{ id: string }>;
@@ -20,7 +22,11 @@ export default async function HistoryPage({ params }: HistoryPageProps) {
   const article = await getArticleById(+id);
   if (!article) notFound();
 
-  const revisions = await getRevisions(+id);
+  // Restoring is an edit, so it needs the same sign-in that editing does.
+  const [revisions, user] = await Promise.all([
+    getRevisions(+id),
+    stackServerApp.getUser(),
+  ]);
 
   // versions[0] is current, then progressively older.
   const versions = [
@@ -52,14 +58,14 @@ export default async function HistoryPage({ params }: HistoryPageProps) {
             const lines = diffLines(revision.content, after.content);
             const stat = diffStat(lines);
             const changed = lines.filter((l) => l.type !== "unchanged");
+            const label =
+              index === 0 ? "Latest edit" : `Edit ${revisions.length - index}`;
 
             return (
               <li key={revision.id}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <p className="text-sm font-medium">
-                    {index === 0
-                      ? "Latest edit"
-                      : `Edit ${revisions.length - index}`}
+                    {label}
                     {revision.author && (
                       <span className="ml-2 font-normal text-muted-foreground">
                         by {revision.author}
@@ -76,6 +82,16 @@ export default async function HistoryPage({ params }: HistoryPageProps) {
                     · {new Date(revision.createdAt).toLocaleString()}
                   </p>
                 </div>
+
+                {user && (
+                  <div className="mt-1">
+                    <RevertButton
+                      articleId={article.id}
+                      revisionId={revision.id}
+                      label={label}
+                    />
+                  </div>
+                )}
 
                 {revision.title !== after.title && (
                   <p className="mt-2 text-xs text-muted-foreground">

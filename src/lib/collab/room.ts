@@ -91,6 +91,20 @@ export async function syncRoom(
 }
 
 /**
+ * Drop the live session, so the next editor re-seeds from the saved article.
+ *
+ * Needed whenever the article row changes from outside the room — a revert is
+ * the only such path today. Without this the room would keep serving the text
+ * the revert just undid, and the next save would write it straight back.
+ *
+ * Anyone with the editor already open keeps their own copy and will re-seed a
+ * room from it; the revert is still recorded in history either way.
+ */
+export async function clearRoom(articleId: number): Promise<void> {
+  await redis.del(key(articleId));
+}
+
+/**
  * Build the room's opening state from the saved article.
  *
  * The seed has to be written once and shared, never built independently per

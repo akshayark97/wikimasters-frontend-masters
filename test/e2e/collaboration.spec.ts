@@ -119,6 +119,33 @@ test.describe
       await expect(body).toContainText("An added third line.");
     });
 
+    test("restores an earlier version from history", async ({ page }) => {
+      // Runs after the edit above, so history holds the original text.
+      await page.goto(`/wiki/${articleId}/history`);
+
+      await page
+        .getByRole("button", { name: /^Restore the version before/ })
+        .first()
+        .click();
+      await page.getByRole("button", { name: "Confirm restore" }).click();
+
+      // The restore is itself an edit, so history gains an entry for it: the
+      // edit that was undone becomes "Edit 1" behind the restore.
+      await expect(page.locator("body")).toContainText("Edit 1", {
+        timeout: 15000,
+      });
+      await expect(
+        page.getByRole("button", { name: /^Restore the version before/ }),
+      ).toHaveCount(2);
+
+      await page.goto(`/wiki/${articleId}`);
+      const body = page.locator("body");
+      await expect(body).toContainText("Original first line.", {
+        timeout: 15000,
+      });
+      await expect(body).not.toContainText("An added third line.");
+    });
+
     test("shows an empty history for an article that was never edited", async ({
       page,
     }) => {

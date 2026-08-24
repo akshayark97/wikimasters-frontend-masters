@@ -23,13 +23,14 @@ vi.mock("@/cache", () => ({
       store.set(key, value);
       return "OK";
     }),
+    del: vi.fn(async (key: string) => (store.delete(key) ? 1 : 0)),
   },
 }));
 
 vi.mock("@/lib/data/articles", () => ({ getArticleById: vi.fn() }));
 
 // Imported after the mocks so the room picks them up.
-const { syncRoom } = await import("@/lib/collab/room");
+const { syncRoom, clearRoom } = await import("@/lib/collab/room");
 
 const ARTICLE_ID = 42;
 const SAVED_CONTENT = "# Saved\n\nThe article as it sits in Postgres.";
@@ -202,6 +203,29 @@ describe("collaborative room", () => {
     expect(alice.text(TITLE_FIELD)).toBe("New: Saved title");
     expect(alice.text(CONTENT_FIELD)).toBe(`Body first. ${SAVED_CONTENT}`);
     expect(bob.text(TITLE_FIELD)).toBe(alice.text(TITLE_FIELD));
+  });
+
+  it("re-seeds from the saved article after the room is cleared", async () => {
+    // What a revert relies on: the room holds the pre-revert text, and dropping
+    // it is what stops the next editor from picking that text back up.
+    const alice = new Client();
+    await alice.sync();
+    alice.type(CONTENT_FIELD, 0, "STALE ");
+    await alice.sync();
+
+    await clearRoom(ARTICLE_ID);
+    vi.mocked(getArticleById).mockResolvedValue({
+      id: ARTICLE_ID,
+      title: "Saved title",
+      content: "Restored body.",
+      createdAt: "2026-01-01",
+      author: "Ada",
+      imageUrl: null,
+    });
+
+    const bob = new Client();
+    expect((await bob.sync()).seeded).toBe(true);
+    expect(bob.text(CONTENT_FIELD)).toBe("Restored body.");
   });
 
   it("starts an empty room for an article with no saved content", async () => {
