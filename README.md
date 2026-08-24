@@ -35,22 +35,51 @@ Run `npm run db:migrate` to create the tables, columns and indexes.
 
 ### Local AI (no API key, no cost)
 
-Summaries and related-article embeddings both run against a local
-[Ollama](https://ollama.com), configured in `src/ai/ollama.ts`:
+Summaries, related-article embeddings, and the writing assistant all run
+against a local [Ollama](https://ollama.com), configured in `src/ai/ollama.ts`:
 
 ```bash
-ollama pull gemma3             # article summaries
+ollama pull gemma3             # article summaries and the writing assistant
 ollama pull nomic-embed-text   # embeddings for related articles (768 dims)
 npm run db:embed               # backfill embeddings for existing articles
 ```
 
 New articles are summarized and embedded on save. Set `OLLAMA_URL` to point at
-an Ollama running somewhere other than this machine.
+an Ollama running somewhere other than this machine, and
+`OLLAMA_ASSISTANT_MODEL` to give the assistant a larger model than the
+summariser — rewriting benefits from one more than summarising does.
 
 Neither is required: wherever Ollama isn't reachable — a Vercel deployment, CI —
 both degrade to `null`, so articles still save. They just get no summary, and
 stay out of related-article results until `npm run db:embed` is run somewhere
 that can reach Ollama.
+
+## Content enhancement
+
+- **Table of contents** — generated from the article's own markdown headings
+  and shown above the body. Articles with fewer than two headings don't get
+  one, so short pages look exactly as they did.
+- **Writing assistant** — two passes over the draft from the editor, on the
+  local model. No API key, no per-token cost, and nothing leaves the machine.
+
+### What the assistant will and won't do
+
+- **Fix grammar & spelling** rewrites the article and shows the result as a
+  diff. Nothing is applied until you press Apply, and if the article changed
+  while the model was thinking — you kept typing, or someone else edited it —
+  the diff says so before you overwrite them.
+- **Suggest improvements** returns advice and nothing else. It can't touch the
+  article, so the model is never in a position to quietly reword you.
+
+A small local model asked to correct an article will sometimes reply *about*
+it instead ("Sure! I fixed two typos"), drop the markdown, or truncate a long
+one — and applying any of those would destroy the page. So a proposed
+correction is rejected unless it is a similar length, still contains most of
+the original wording, and still has the same headings. When it's rejected, or
+Ollama isn't running, the editor says so and changes nothing.
+
+Both the contents and the assistant are extras: with no Ollama the assistant
+reports it plainly, and the table of contents doesn't involve a model at all.
 
 ## Collaboration
 

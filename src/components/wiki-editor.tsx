@@ -7,6 +7,7 @@ import type React from "react";
 import { useState } from "react";
 import { createArticle, updateArticle } from "@/app/actions/articles";
 import { uploadFile } from "@/app/actions/upload";
+import WritingAssistant from "@/components/assistant/writing-assistant";
 import CollabStatusBadge from "@/components/collab/collab-status";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -255,6 +256,14 @@ export default function WikiEditor({
               {errors.content && (
                 <p className="text-sm text-destructive">{errors.content}</p>
               )}
+
+              {/* Applying a correction goes through setContent like any other
+                  edit, so it syncs to anyone else in the document. */}
+              <WritingAssistant
+                title={title}
+                content={content}
+                onApply={setContent}
+              />
             </div>
           </CardContent>
         </Card>
