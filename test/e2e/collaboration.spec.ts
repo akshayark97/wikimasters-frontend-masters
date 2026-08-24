@@ -100,6 +100,72 @@ test.describe
       });
     });
 
+    test("replies to a comment without starting a new thread", async ({
+      page,
+    }) => {
+      await page.goto(`/wiki/${articleId}`);
+
+      // One "Reply" control per thread, so counting them counts threads.
+      const threads = page.getByRole("button", { name: /^Reply to / });
+      const before = await threads.count();
+
+      const parent = `Worth discussing ${stamp}`;
+      await page.locator('textarea[name="comment"]').fill(parent);
+      await page.getByRole("button", { name: "Post comment" }).click();
+      await expect(page.getByText(parent).first()).toBeVisible({
+        timeout: 15000,
+      });
+      await expect(threads).toHaveCount(before + 1);
+
+      // Newest thread first, so the one just posted is the first Reply button.
+      await threads.first().click();
+      const reply = `Answering that ${stamp}`;
+      await page.locator('textarea[name="reply"]').fill(reply);
+      await page.getByRole("button", { name: "Post reply" }).click();
+
+      await expect(page.getByText(reply).first()).toBeVisible({
+        timeout: 15000,
+      });
+      // The reply joined the thread rather than opening one of its own.
+      await expect(threads).toHaveCount(before + 1);
+    });
+
+    test("keeps replies when the comment above them is deleted", async ({
+      page,
+    }) => {
+      await page.goto(`/wiki/${articleId}`);
+
+      const parent = `Doomed comment ${stamp}`;
+      await page.locator('textarea[name="comment"]').fill(parent);
+      await page.getByRole("button", { name: "Post comment" }).click();
+      await expect(page.getByText(parent).first()).toBeVisible({
+        timeout: 15000,
+      });
+
+      await page
+        .getByRole("button", { name: /^Reply to / })
+        .first()
+        .click();
+      const reply = `Survives deletion ${stamp}`;
+      await page.locator('textarea[name="reply"]').fill(reply);
+      await page.getByRole("button", { name: "Post reply" }).click();
+      await expect(page.getByText(reply).first()).toBeVisible({
+        timeout: 15000,
+      });
+
+      // The newest thread is the one just built, so its delete comes first.
+      await page
+        .getByRole("button", { name: "Delete comment" })
+        .first()
+        .click();
+
+      await expect(page.getByText(parent)).toHaveCount(0, { timeout: 15000 });
+      await expect(
+        page.getByText("This comment was deleted.").first(),
+      ).toBeVisible();
+      await expect(page.getByText(reply).first()).toBeVisible();
+    });
+
     test("records a revision and diffs it against the new version", async ({
       page,
     }) => {

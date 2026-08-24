@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   customType,
   index,
@@ -92,7 +93,11 @@ export const articleTags = pgTable(
   ],
 );
 
-/** Flat discussion thread under an article. */
+/**
+ * Discussion under an article, one level deep: a comment either starts a thread
+ * or replies to one that does. `addComment` re-points a reply-to-a-reply at the
+ * thread it belongs to, so `parent_id` never chains.
+ */
 export const comments = pgTable(
   "comments",
   {
@@ -104,11 +109,25 @@ export const comments = pgTable(
       .notNull()
       .references(() => usersSync.id),
     body: text("body").notNull(),
+    /** Null starts a thread; otherwise the comment being replied to. */
+    parentId: integer("parent_id").references((): AnyPgColumn => comments.id, {
+      onDelete: "cascade",
+    }),
+    /**
+     * Set when a comment with replies is deleted. The row stays so the replies
+     * under it keep their place; the body is blanked and the UI shows a
+     * tombstone. A comment nobody replied to is deleted outright and is null
+     * here.
+     */
+    deletedAt: timestamp("deleted_at", { mode: "string" }),
     createdAt: timestamp("created_at", { mode: "string" })
       .defaultNow()
       .notNull(),
   },
-  (table) => [index("comments_article_id_idx").on(table.articleId)],
+  (table) => [
+    index("comments_article_id_idx").on(table.articleId),
+    index("comments_parent_id_idx").on(table.parentId),
+  ],
 );
 
 /**
