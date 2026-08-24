@@ -1,0 +1,9 @@
+{
+  "$schema": "https://www.partykit.io/schema.json",
+  "name": "wikimasters-collab",
+  "main": "party/collab.ts",
+  "compatibilityDate": "2025-09-01",
+  "vars": {
+    "APP_URL": "http://localhost:3000"
+  }
+}

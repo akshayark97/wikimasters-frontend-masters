@@ -98,23 +98,42 @@ reports it plainly, and the table of contents doesn't involve a model at all.
 
 ### How co-editing works
 
-The whole merged document lives under one Redis key per article. Each editor
-POSTs to `/api/collab/[id]` every 600ms, sending what the server has not seen
-and receiving what it has not seen — the Yjs sync protocol over plain polling.
-That buys convergence without a WebSocket server, a second deploy target, or a
-third-party realtime service; the cost is that edits land in about half a
-second rather than instantly.
+Each editor opens a WebSocket to a [PartyKit](https://www.partykit.io) room —
+one room per article, one Yjs document per room — and the Yjs sync protocol
+runs over that socket. Edits land as fast as they are typed, and reconnection,
+backoff, and catching up after a gap are the provider's job.
+
+Running it locally needs two processes:
+
+```bash
+npm run dev          # the app, on :3000
+npm run dev:party    # the collaboration party, on :1999
+```
+
+`partykit dev` reads the same `.env` as the app, so both sides share
+`COLLAB_SECRET` without any extra wiring. Deploy the party separately with
+`npm run party:deploy`, then point the app at it with `NEXT_PUBLIC_PARTYKIT_HOST`.
 
 Worth knowing:
 
+- **The party is a separate origin**, so the Next.js session cookie never
+  reaches it and it cannot ask Postgres who anyone is. Instead the app signs a
+  short-lived ticket (`/api/collab/token`) after running the same authorization
+  check editing uses, and the party verifies the signature before accepting the
+  socket — including that the ticket names the room it is being used on. Without
+  that check a valid ticket for one article would open any article's document.
+  `test/unit/collab-token.test.ts` pins this down.
+- **Rooms are seeded server-side**, by the party calling back to
+  `/api/collab/seed/[id]`. Letting the first client seed would mean two tabs
+  arriving together each inserting the article text into their own copy, and
+  Yjs would faithfully merge both — the article, twice.
 - **The room is a session, not storage.** Postgres remains the durable copy;
-  the Redis key expires an hour after the last activity. Unsaved work still
-  needs someone to press Save, exactly as before.
-- **Recovery takes two ticks.** If two servers write the key at the same
-  instant one can lose, the author's own document still holds the edit and
-  re-sends it within about a second. `test/unit/collab-room.test.ts` pins this
-  down, along with convergence and the single-seed rule.
-- **Anyone signed in can join**, because that is who may edit — see below.
+  the room snapshots into PartyKit's own storage so an evicted room comes back
+  as it was. Unsaved work still needs someone to press Save.
+- **A revert clears the room** (`clearRoom`), so the next editor re-seeds from
+  the restored article rather than the text the revert undid.
+- **With no party running** the editor still works — it just stays local and
+  the badge shows offline, exactly as the new-article page does.
 - **The editor never goes network-idle** while it is open, so Playwright's
   `waitForLoadState("networkidle")` will hang on it — wait on a web assertion
   instead.

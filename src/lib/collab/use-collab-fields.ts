@@ -1,39 +1,58 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import * as Y from "yjs";
-import { fromBase64, toBase64 } from "./encoding";
+import YPartyKitProvider from "y-partykit/provider";
+import type * as Y from "yjs";
+import { PARTYKIT_HOST } from "./config";
 import { CONTENT_FIELD, type CollabField, TITLE_FIELD } from "./fields";
 import { adjustCursor, diffText } from "./text-diff";
+import { roomName } from "./token";
 
 /**
- * Binds the editor's title and content to a shared Yjs document.
+ * Binds the editor's title and content to a shared Yjs document, over a
+ * WebSocket to the article's PartyKit room.
  *
  * Drop-in for the two `useState` calls it replaces: pass `articleId: null` and
  * it is exactly local state, which is what the new-article page gets. Given an
- * id, the same setters additionally write into a CRDT that syncs with everyone
- * else editing that article.
+ * id, the same setters additionally write into a CRDT that every other editor
+ * of that article is holding too.
  *
- * The loop is deliberately dumb — one POST every {@link POLL_MS}, carrying
- * whatever the server has not seen and receiving whatever this client has not
- * seen. Yjs makes that safe: merges commute, replays are no-ops, and every
- * request recomputes what to send from the server's last known state, so a
- * dropped or clobbered write comes back within a tick or two instead of
- * vanishing. Unsaved work lives in this document either way, so a spell
- * offline costs nothing but other people's company.
+ * The socket carries the Yjs sync protocol, so an edit reaches the room as
+ * soon as it is typed and comes back to everyone else in the same tick.
+ * Reconnection, backoff, and catching up after a gap are the provider's job;
+ * unsaved work lives in the local document throughout, so a spell offline
+ * costs nothing but other people's company.
  */
 
 export type CollabStatus = "off" | "connecting" | "live" | "offline";
 
-/** Fast enough to feel shared, slow enough not to hammer Redis. */
-const POLL_MS = 600;
-
 /** Tags transactions this client caused, so its own echo is ignored. */
 const LOCAL_ORIGIN = "local";
 
-type SyncResponse = { update: string; sv: string; seeded: boolean };
-
 type Snapshot = Record<CollabField, string>;
+
+/**
+ * A ticket for the room, fetched fresh on every (re)connection.
+ *
+ * Deliberately a function rather than a value: tokens are short-lived, and a
+ * provider that reconnects an hour later must not present the one it was built
+ * with. Returning no token lets the connection be refused, which is the right
+ * outcome when the session has gone.
+ */
+async function collabParams(articleId: number): Promise<{ token: string }> {
+  try {
+    const response = await fetch("/api/collab/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ articleId }),
+    });
+    if (!response.ok) return { token: "" };
+    const data = (await response.json()) as { token?: string };
+    return { token: data.token ?? "" };
+  } catch {
+    return { token: "" };
+  }
+}
 
 export function useCollabFields({
   articleId,
@@ -129,7 +148,13 @@ export function useCollabFields({
   useEffect(() => {
     if (articleId === null) return;
 
-    const doc = new Y.Doc();
+    const provider = new YPartyKitProvider(
+      PARTYKIT_HOST,
+      roomName(articleId),
+      undefined,
+      { params: () => collabParams(articleId) },
+    );
+    const doc = provider.doc;
     docRef.current = doc;
 
     const observe = (field: CollabField) => {
@@ -144,73 +169,43 @@ export function useCollabFields({
     };
     const unobserve = [observe(TITLE_FIELD), observe(CONTENT_FIELD)];
 
-    let running = true;
-    let serverSv: Uint8Array | undefined;
-    let first = true;
+    // Anything typed before the room answered is only in React state, and the
+    // room's own text is about to land on top of it. Replay it once the first
+    // sync completes — but only into a room that had nothing, since against a
+    // room someone else has already edited, their text is the truth.
+    let replayed = false;
+    const onSync = (isSynced: boolean) => {
+      if (!isSynced || replayed) return;
+      replayed = true;
 
-    const tick = async () => {
-      // Nobody is looking; don't spend the request.
-      if (document.visibilityState === "hidden") return;
+      const roomWasEmpty =
+        doc.getText(TITLE_FIELD).length === 0 &&
+        doc.getText(CONTENT_FIELD).length === 0;
 
-      try {
-        const pending = serverSv
-          ? Y.encodeStateAsUpdate(doc, serverSv)
-          : undefined;
-
-        const response = await fetch(`/api/collab/${articleId}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            sv: toBase64(Y.encodeStateVector(doc)),
-            update:
-              pending && pending.length > 0 ? toBase64(pending) : undefined,
-          }),
-        });
-
-        if (!response.ok) {
-          if (running) setStatus("offline");
-          return;
+      if (roomWasEmpty) {
+        for (const field of [TITLE_FIELD, CONTENT_FIELD] as const) {
+          if (textRef.current[field]) setField(field, textRef.current[field]);
         }
-
-        const data: SyncResponse = await response.json();
-        if (!running) return;
-
-        const before: Snapshot = { ...textRef.current };
-        Y.applyUpdate(doc, fromBase64(data.update));
-        serverSv = fromBase64(data.sv);
-
-        if (first) {
-          first = false;
-          // Anything typed before the room answered is still only in React
-          // state, and applying the room's text just overwrote it. Replay it —
-          // but only into a room seeded from the same saved article. Against a
-          // room someone else has already edited, their text is the truth.
-          if (data.seeded) {
-            for (const field of [TITLE_FIELD, CONTENT_FIELD] as const) {
-              if (before[field] !== textRef.current[field]) {
-                setField(field, before[field]);
-              }
-            }
-          }
+      } else {
+        for (const field of [TITLE_FIELD, CONTENT_FIELD] as const) {
+          applyRemote(field, doc.getText(field).toString());
         }
-
-        setStatus("live");
-      } catch {
-        // Offline, or the tab is being torn down. The document is still in
-        // memory and unsaved work is intact; the next tick tries again.
-        if (running) setStatus("offline");
       }
     };
 
-    tick();
-    const timer = setInterval(tick, POLL_MS);
+    const onStatus = ({ status: next }: { status: string }) => {
+      setStatus(next === "connected" ? "live" : "offline");
+    };
+
+    provider.on("sync", onSync);
+    provider.on("status", onStatus);
 
     return () => {
-      running = false;
-      clearInterval(timer);
+      provider.off("sync", onSync);
+      provider.off("status", onStatus);
       for (const stop of unobserve) stop();
       docRef.current = null;
-      doc.destroy();
+      provider.destroy();
     };
   }, [articleId, applyRemote, setField]);
 

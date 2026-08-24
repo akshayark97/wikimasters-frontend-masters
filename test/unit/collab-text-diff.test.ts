@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { fromBase64, toBase64 } from "@/lib/collab/encoding";
 import { adjustCursor, diffText } from "@/lib/collab/text-diff";
 
 describe("diffText", () => {
@@ -78,17 +77,5 @@ describe("adjustCursor", () => {
   it("keeps a caret put when someone else types further down the document", () => {
     const later = { index: 100, remove: 0, insert: "typing down here" };
     expect(adjustCursor(10, later)).toBe(10);
-  });
-});
-
-describe("base64 encoding", () => {
-  it("round-trips binary that isn't valid text", () => {
-    const bytes = new Uint8Array([0, 1, 250, 255, 128, 66, 0]);
-    expect(Array.from(fromBase64(toBase64(bytes)))).toEqual(Array.from(bytes));
-  });
-
-  it("round-trips a payload larger than one chunk", () => {
-    const bytes = new Uint8Array(0x8000 * 2 + 17).map((_, i) => i % 256);
-    expect(fromBase64(toBase64(bytes))).toEqual(bytes);
   });
 });
