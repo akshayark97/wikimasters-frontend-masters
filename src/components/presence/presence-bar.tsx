@@ -27,52 +27,68 @@ export default function PresenceBar({
     if (COLLAB_HOST === "") return;
 
     let active = true;
+    let socket: ReconnectingWebSocket | null = null;
 
-    // The URL is a function, so it is rebuilt on every reconnection attempt —
-    // a fresh ticket each time, rather than the expired one the socket first
-    // opened with. A signed-out reader gets none, the worker refuses, and the
-    // bar stays empty, which is the intended outcome rather than a failure.
-    const socket = new ReconnectingWebSocket(async () => {
-      let token = "";
+    /** Empty for a signed-out reader, who has no business in the room. */
+    const ticket = async () => {
       try {
         const response = await fetch("/api/presence/token", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ articleId }),
         });
-        if (response.ok) {
-          token = ((await response.json()) as { token?: string }).token ?? "";
-        }
+        if (!response.ok) return "";
+        return ((await response.json()) as { token?: string }).token ?? "";
       } catch {
-        // Leave it empty; the worker refuses and the bar shows nobody.
+        return "";
       }
+    };
 
-      const url = new URL(
-        `${collabSocketOrigin()}/presence/${roomName(articleId)}`,
+    void (async () => {
+      // Asked for before the socket exists, not inside it. A reconnecting
+      // socket handed an empty ticket is refused, retries, is refused again —
+      // a loop that costs every signed-out reader a request every few seconds
+      // for as long as the article is open. If there is no ticket, there is
+      // no socket.
+      const first = await ticket();
+      if (!active || !first) return;
+
+      // The URL is a function so it is rebuilt on each reconnection attempt,
+      // carrying a fresh ticket rather than the one this socket opened with.
+      socket = new ReconnectingWebSocket(
+        async () => {
+          const url = new URL(
+            `${collabSocketOrigin()}/presence/${roomName(articleId)}`,
+          );
+          url.searchParams.set("token", (await ticket()) || first);
+          url.searchParams.set("mode", mode);
+          return url.toString();
+        },
+        [],
+        // Bounded: if the session has ended, retrying cannot fix it, and an
+        // unbounded loop is the failure mode this whole shape exists to avoid.
+        { maxRetries: 10 },
       );
-      url.searchParams.set("token", token);
-      url.searchParams.set("mode", mode);
-      return url.toString();
-    });
 
-    socket.addEventListener("message", (event: MessageEvent) => {
-      if (!active) return;
-      try {
-        setOthers(JSON.parse(event.data as string) as Presence[]);
-      } catch {
-        // Presence is decoration; a malformed frame just leaves the last list.
-      }
-    });
+      socket.addEventListener("message", (event: MessageEvent) => {
+        if (!active) return;
+        try {
+          setOthers(JSON.parse(event.data as string) as Presence[]);
+        } catch {
+          // Decoration; a malformed frame just leaves the last list up.
+        }
+      });
 
-    // The socket retries on its own, but while it is down the names on screen
-    // are stale — better to show nobody than people who may have left.
-    socket.addEventListener("close", () => {
-      if (active) setOthers([]);
-    });
+      // While the socket is down the names on screen are stale — better to
+      // show nobody than people who may have left.
+      socket.addEventListener("close", () => {
+        if (active) setOthers([]);
+      });
+    })();
 
     return () => {
       active = false;
-      socket.close();
+      socket?.close();
     };
   }, [articleId, mode]);
 
