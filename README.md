@@ -146,6 +146,40 @@ Worth knowing:
   Playwright's `waitForLoadState("networkidle")` will hang on them — wait on a
   web assertion instead.
 
+### Deploying the party
+
+The order matters: the party seeds rooms by calling back into the app, so the
+app has to be reachable first.
+
+1. **Deploy the app**, and note its URL.
+2. **Log in** — `npx partykit login` (opens a browser; nothing else here works
+   until this is done).
+3. **Deploy the party** — `npm run party:deploy`. It prints the host it landed
+   on, something like `wikimasters-collab.<user>.partykit.dev`.
+4. **Give the party its environment**, both as secrets, since neither is in
+   `partykit.json` on purpose:
+
+   ```bash
+   npx partykit env add COLLAB_SECRET   # same value the app uses
+   npx partykit env add APP_URL         # the deployed app's URL, no trailing slash
+   npx partykit deploy                  # re-deploy so the party picks them up
+   ```
+
+5. **Point the app at the party** — set `NEXT_PUBLIC_PARTYKIT_HOST` to the host
+   from step 3 and redeploy the app.
+6. **Seed the view counts** — rooms live wherever the party runs, so counts in a
+   local `partykit dev` do not follow the deploy:
+
+   ```bash
+   NEXT_PUBLIC_PARTYKIT_HOST=<deployed host> \
+     npm run views:backfill -- --from-snapshot --apply
+   ```
+
+`APP_URL` deliberately has no default in `partykit.json`. It used to sit there
+as `http://localhost:3000`, which would have shipped to production and left
+every room seeding from a machine the party cannot reach — rooms would open
+empty and the first save would blank the article.
+
 ## Caching and counters
 
 There is no Redis. The two things it held moved to whichever tool actually

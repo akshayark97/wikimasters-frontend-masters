@@ -6,8 +6,5 @@
     "presence": "party/presence.ts",
     "views": "party/views.ts"
   },
-  "compatibilityDate": "2025-09-01",
-  "vars": {
-    "APP_URL": "http://localhost:3000"
-  }
+  "compatibilityDate": "2025-09-01"
 }
