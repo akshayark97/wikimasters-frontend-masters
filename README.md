@@ -141,10 +141,27 @@ Worth knowing:
   reuses the same ticket scheme, with the display name signed into the token:
   the party shows that name to everyone else on the page, so it must not be
   something the client picks. Signed-out readers get no ticket and see nobody,
-  which is what the Redis version did too.
+  which is what it did when this ran on Redis too.
 - **Neither the editor nor an article page goes network-idle** while open, so
   Playwright's `waitForLoadState("networkidle")` will hang on them — wait on a
   web assertion instead.
+
+## Caching and counters
+
+There is no Redis. The two things it held moved to whichever tool actually
+fits them:
+
+- **The article list** is cached by Next itself (`unstable_cache`, 60s, tagged
+  `articles`). A hit costs nothing — no round-trip to anywhere — and writes
+  drop it immediately with `revalidateTag` rather than waiting the window out.
+- **View counts** live one per article in the `views` party. This is the case
+  a durable object is unambiguously good at: the object is single-threaded, so
+  read-modify-write of a counter cannot race however many people open the
+  article at once, and there is no compare-and-set dance to get that. Verified
+  with 50 concurrent increments landing exactly 50 apart.
+
+A count is decoration on an article, not part of it, so if the party is
+unreachable the page renders without a number rather than failing.
 
 ## Who can change what
 

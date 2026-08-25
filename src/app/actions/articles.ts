@@ -1,10 +1,10 @@
 "use server";
 
 import { eq } from "drizzle-orm";
+import { revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { generateArticleEmbedding } from "@/ai/embeddings";
 import { summarizeArticle } from "@/ai/summarize";
-import redis from "@/cache";
 import {
   authorizeUserToDeleteArticle,
   authorizeUserToEditArticle,
@@ -12,6 +12,7 @@ import {
 import db from "@/db/index";
 import { articles } from "@/db/schema";
 import { ensureUserExists } from "@/db/sync-user";
+import { ARTICLES_TAG } from "@/lib/data/articles";
 import { recordRevision } from "@/lib/data/revisions";
 import { setArticleTags } from "@/lib/data/tags";
 import { parseTagInput } from "@/lib/tags";
@@ -94,8 +95,9 @@ export async function createArticle(data: CreateArticleInput) {
     );
   }
 
-  // delete all the articles from redis cache, so that next time when we fetch the articles, it will be a cache miss and we will get the updated list of articles including the newly created one.
-  redis.del("articles:all");
+  // Drop the cached article list so the new article shows up immediately
+  // rather than at the end of the cache window.
+  revalidateTag(ARTICLES_TAG, "max");
   return { success: true, message: "Article create logged", id: articleId };
 }
 
@@ -141,7 +143,7 @@ export async function updateArticle(id: string, data: UpdateArticleInput) {
   );
 
   // Keep the cached list in step with the edit.
-  redis.del("articles:all");
+  revalidateTag(ARTICLES_TAG, "max");
 
   return { success: true, message: `Article ${id} update logged` };
 }
@@ -162,6 +164,10 @@ export async function deleteArticle(id: string) {
   console.log("🗑️ deleteArticle called:", id);
 
   const _response = await db.delete(articles).where(eq(articles.id, +id));
+
+  // Was missing: without this a deleted article stayed on the home page until
+  // the cache window ran out.
+  revalidateTag(ARTICLES_TAG, "max");
 
   return { success: true, message: `Article ${id} delete logged (stub)` };
 }

@@ -1,4 +1,5 @@
 import type { CurrentUser } from "@stackframe/stack";
+import { revalidateTag } from "next/cache";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { summarizeArticle } from "@/ai/summarize";
 import {
@@ -6,19 +7,23 @@ import {
   deleteArticle,
   updateArticle,
 } from "@/app/actions/articles";
-import redis from "@/cache";
 import * as authz from "@/db/authz";
 import db from "@/db/index";
 import { articles } from "@/db/schema";
+import { ARTICLES_TAG } from "@/lib/data/articles";
 import { stackServerApp } from "@/stack/server";
 
 // Mock dependencies
 vi.mock("@/db/index");
 vi.mock("@/stack/server");
 vi.mock("@/db/authz");
-vi.mock("@/cache");
 vi.mock("@/ai/summarize");
 vi.mock("@/db/sync-user");
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
+  unstable_cache: (fn: unknown) => fn,
+}));
 
 describe("Article Actions", () => {
   const mockUser = {
@@ -47,7 +52,6 @@ describe("Article Actions", () => {
     // Setup default mocks
     vi.mocked(stackServerApp.getUser).mockResolvedValue(mockUser);
     vi.mocked(summarizeArticle).mockResolvedValue("Test summary");
-    vi.mocked(redis.del).mockResolvedValue(1);
   });
 
   describe("createArticle", () => {
@@ -73,7 +77,7 @@ describe("Article Actions", () => {
         id: 1,
       });
       expect(db.insert).toHaveBeenCalledWith(articles);
-      expect(redis.del).toHaveBeenCalledWith("articles:all");
+      expect(revalidateTag).toHaveBeenCalledWith(ARTICLES_TAG, "max");
     });
 
     it("should throw error when user is not authenticated", async () => {

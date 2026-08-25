@@ -88,7 +88,7 @@ describe("revertToRevision", () => {
 
   it("still reports success when the room can't be cleared", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.mocked(clearRoom).mockRejectedValue(new Error("redis down"));
+    vi.mocked(clearRoom).mockRejectedValue(new Error("party unreachable"));
 
     const result = await revertToRevision(ARTICLE_ID, REVISION_ID);
 

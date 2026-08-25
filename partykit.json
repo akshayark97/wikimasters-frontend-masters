@@ -3,7 +3,8 @@
   "name": "wikimasters-collab",
   "main": "party/collab.ts",
   "parties": {
-    "presence": "party/presence.ts"
+    "presence": "party/presence.ts",
+    "views": "party/views.ts"
   },
   "compatibilityDate": "2025-09-01",
   "vars": {
