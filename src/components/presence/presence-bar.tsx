@@ -1,13 +1,13 @@
 "use client";
 
-import PartySocket from "partysocket";
+import ReconnectingWebSocket from "partysocket/ws";
 import { useEffect, useState } from "react";
-import { PARTYKIT_HOST } from "@/lib/collab/config";
+import { COLLAB_HOST, collabSocketOrigin } from "@/lib/collab/config";
 import { roomName } from "@/lib/collab/token";
 import type { Presence, PresenceMode } from "@/lib/presence";
 
 /**
- * "Who else is here" for an article, over a socket to its presence room.
+ * "Who else is here" for an article, over a socket to its presence object.
  *
  * Arriving and leaving are the socket opening and closing, so the list updates
  * as it happens rather than on a timer. Renders nothing when you're alone, so
@@ -24,35 +24,38 @@ export default function PresenceBar({
 
   useEffect(() => {
     // Nothing to connect to; the bar stays hidden, as it does when alone.
-    if (PARTYKIT_HOST === "") return;
+    if (COLLAB_HOST === "") return;
 
     let active = true;
 
-    const socket = new PartySocket({
-      host: PARTYKIT_HOST,
-      party: "presence",
-      room: roomName(articleId),
-      // Fetched per connection, so a reconnect after a long idle presents a
-      // fresh ticket rather than the expired one it started with. A signed-out
-      // reader gets none, the party refuses, and the bar stays empty — which
-      // is the intended outcome, not a failure.
-      query: async () => {
-        try {
-          const response = await fetch("/api/presence/token", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ articleId }),
-          });
-          if (!response.ok) return { mode };
-          const data = (await response.json()) as { token?: string };
-          return { token: data.token ?? "", mode };
-        } catch {
-          return { mode };
+    // The URL is a function, so it is rebuilt on every reconnection attempt —
+    // a fresh ticket each time, rather than the expired one the socket first
+    // opened with. A signed-out reader gets none, the worker refuses, and the
+    // bar stays empty, which is the intended outcome rather than a failure.
+    const socket = new ReconnectingWebSocket(async () => {
+      let token = "";
+      try {
+        const response = await fetch("/api/presence/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ articleId }),
+        });
+        if (response.ok) {
+          token = ((await response.json()) as { token?: string }).token ?? "";
         }
-      },
+      } catch {
+        // Leave it empty; the worker refuses and the bar shows nobody.
+      }
+
+      const url = new URL(
+        `${collabSocketOrigin()}/presence/${roomName(articleId)}`,
+      );
+      url.searchParams.set("token", token);
+      url.searchParams.set("mode", mode);
+      return url.toString();
     });
 
-    socket.addEventListener("message", (event) => {
+    socket.addEventListener("message", (event: MessageEvent) => {
       if (!active) return;
       try {
         setOthers(JSON.parse(event.data as string) as Presence[]);

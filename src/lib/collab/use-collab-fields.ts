@@ -1,16 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import YPartyKitProvider from "y-partykit/provider";
-import type * as Y from "yjs";
-import { PARTYKIT_HOST } from "./config";
+import { WebsocketProvider } from "y-websocket";
+import * as Y from "yjs";
+import { COLLAB_HOST, collabSocketOrigin } from "./config";
 import { CONTENT_FIELD, type CollabField, TITLE_FIELD } from "./fields";
 import { adjustCursor, diffText } from "./text-diff";
 import { roomName } from "./token";
 
 /**
  * Binds the editor's title and content to a shared Yjs document, over a
- * WebSocket to the article's PartyKit room.
+ * WebSocket to the article's Durable Object.
  *
  * Drop-in for the two `useState` calls it replaces: pass `articleId: null` and
  * it is exactly local state, which is what the new-article page gets. Given an
@@ -31,28 +31,31 @@ const LOCAL_ORIGIN = "local";
 
 type Snapshot = Record<CollabField, string>;
 
-/**
- * A ticket for the room, fetched fresh on every (re)connection.
- *
- * Deliberately a function rather than a value: tokens are short-lived, and a
- * provider that reconnects an hour later must not present the one it was built
- * with. Returning no token lets the connection be refused, which is the right
- * outcome when the session has gone.
- */
-async function collabParams(articleId: number): Promise<{ token: string }> {
+/** A ticket for the room. Empty when the session has gone, which the worker refuses. */
+async function fetchTicket(articleId: number): Promise<string> {
   try {
     const response = await fetch("/api/collab/token", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ articleId }),
     });
-    if (!response.ok) return { token: "" };
+    if (!response.ok) return "";
     const data = (await response.json()) as { token?: string };
-    return { token: data.token ?? "" };
+    return data.token ?? "";
   } catch {
-    return { token: "" };
+    return "";
   }
 }
+
+/**
+ * How often the ticket in the provider's params is replaced.
+ *
+ * y-websocket rebuilds its URL from `params` on every connection attempt, so
+ * keeping a fresh ticket there is what lets it reconnect on its own hours
+ * later. Comfortably inside TOKEN_TTL_SECONDS, since a stale one would be
+ * refused and the reconnect would fail silently.
+ */
+const TICKET_REFRESH_MS = 90_000;
 
 export function useCollabFields({
   articleId,
@@ -68,7 +71,7 @@ export function useCollabFields({
   const [content, setContentState] = useState(initialContent);
   // No host configured means no party to reach: the editor is local state and
   // says so, the same as the new-article page.
-  const collaborative = articleId !== null && PARTYKIT_HOST !== "";
+  const collaborative = articleId !== null && COLLAB_HOST !== "";
   const [status, setStatus] = useState<CollabStatus>(
     collaborative ? "connecting" : "off",
   );
@@ -151,13 +154,27 @@ export function useCollabFields({
   useEffect(() => {
     if (!collaborative || articleId === null) return;
 
-    const provider = new YPartyKitProvider(
-      PARTYKIT_HOST,
+    const doc = new Y.Doc();
+    // Built disconnected: the first ticket has to be in hand before the socket
+    // opens, or the worker refuses it.
+    const provider = new WebsocketProvider(
+      `${collabSocketOrigin()}/collab`,
       roomName(articleId),
-      undefined,
-      { params: () => collabParams(articleId) },
+      doc,
+      { params: { token: "" }, connect: false },
     );
-    const doc = provider.doc;
+
+    let cancelled = false;
+    const refreshTicket = async () => {
+      const token = await fetchTicket(articleId);
+      if (cancelled) return;
+      provider.params.token = token;
+    };
+
+    void refreshTicket().then(() => {
+      if (!cancelled) provider.connect();
+    });
+    const ticketTimer = setInterval(refreshTicket, TICKET_REFRESH_MS);
     docRef.current = doc;
 
     const observe = (field: CollabField) => {
@@ -204,11 +221,14 @@ export function useCollabFields({
     provider.on("status", onStatus);
 
     return () => {
+      cancelled = true;
+      clearInterval(ticketTimer);
       provider.off("sync", onSync);
       provider.off("status", onStatus);
       for (const stop of unobserve) stop();
       docRef.current = null;
       provider.destroy();
+      doc.destroy();
     };
   }, [articleId, collaborative, applyRemote, setField]);
 

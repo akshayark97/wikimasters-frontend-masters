@@ -1,5 +1,5 @@
 /**
- * Carry view counts from the old Upstash Redis into the `views` party:
+ * Carry view counts from the old Upstash Redis into the view counters:
  *
  *   npm run views:backfill                      # dry run, and save a snapshot
  *   npm run views:backfill -- --apply           # seed the rooms
@@ -16,9 +16,9 @@
  * with the rest of Redis, and re-adding a dependency for a script that runs
  * once would be a poor trade.
  *
- * IMPORTANT: rooms live wherever the party runs. Point this at the same party
- * the deployed app uses (NEXT_PUBLIC_PARTYKIT_HOST), or the counts will land in
- * a local dev party and go nowhere.
+ * IMPORTANT: counters live wherever the worker runs. Point this at the same
+ * worker the deployed app uses (NEXT_PUBLIC_COLLAB_HOST), or the counts land
+ * in a local `wrangler dev` and go nowhere.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import "dotenv/config";
@@ -26,22 +26,22 @@ import "dotenv/config";
 /**
  * Where the counts read out of Redis are kept, so they outlive it.
  *
- * Rooms live wherever the party runs: counts seeded into a local `partykit
+ * Counters live wherever the worker runs: counts seeded into a local `wrangler
  * dev` do not follow a deploy. Once Upstash is gone there is no second read,
  * so every run that touches Redis writes this file, and `--from-snapshot`
- * replays it into whatever party is named next.
+ * replays it into whatever worker is named next.
  */
 const SNAPSHOT_PATH = "view-counts.backup.json";
 
 const REDIS_URL = process.env.UPSTASH_REDIS_REST_URL;
 const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
 const SECRET = process.env.COLLAB_SECRET;
-const HOST = process.env.NEXT_PUBLIC_PARTYKIT_HOST ?? "127.0.0.1:1999";
+const HOST = process.env.NEXT_PUBLIC_COLLAB_HOST ?? "127.0.0.1:8787";
 
 const apply = process.argv.includes("--apply");
 const fromSnapshot = process.argv.includes("--from-snapshot");
 
-const partyOrigin = () =>
+const collabOrigin = () =>
   HOST.startsWith("localhost") || HOST.startsWith("127.0.0.1")
     ? `http://${HOST}`
     : `https://${HOST}`;
@@ -74,19 +74,16 @@ async function scanViewKeys(): Promise<string[]> {
 }
 
 async function seedRoom(articleId: number, views: number): Promise<number> {
-  const response = await fetch(
-    `${partyOrigin()}/parties/views/article-${articleId}`,
-    {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        "x-collab-secret": SECRET as string,
-      },
-      body: JSON.stringify({ views }),
+  const response = await fetch(`${collabOrigin()}/views/article-${articleId}`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      "x-collab-secret": SECRET as string,
     },
-  );
+    body: JSON.stringify({ views }),
+  });
   if (!response.ok) {
-    throw new Error(`Party refused article ${articleId}: ${response.status}`);
+    throw new Error(`Worker refused article ${articleId}: ${response.status}`);
   }
   const { views: merged } = (await response.json()) as { views: number };
   return merged;
@@ -95,7 +92,7 @@ async function seedRoom(articleId: number, views: number): Promise<number> {
 async function readRoom(articleId: number): Promise<number | null> {
   try {
     const response = await fetch(
-      `${partyOrigin()}/parties/views/article-${articleId}`,
+      `${collabOrigin()}/views/article-${articleId}`,
       { headers: { "x-collab-secret": SECRET as string } },
     );
     if (!response.ok) return null;
@@ -108,7 +105,7 @@ async function readRoom(articleId: number): Promise<number | null> {
 
 async function main() {
   if (!SECRET) {
-    throw new Error("COLLAB_SECRET must be set to write to the party.");
+    throw new Error("COLLAB_SECRET must be set to write to the worker.");
   }
 
   let source: Record<string, number>;
@@ -147,7 +144,7 @@ async function main() {
     console.log(`💾 Saved a copy to ${SNAPSHOT_PATH}`);
   }
 
-  console.log(`📤 Target party: ${partyOrigin()}`);
+  console.log(`📤 Target worker: ${collabOrigin()}`);
   console.log(
     apply ? "✍️  Applying\n" : "🔍 Dry run — nothing will be written\n",
   );
@@ -171,10 +168,10 @@ async function main() {
     if (!apply) {
       const outcome =
         before === null
-          ? "party unreachable"
+          ? "worker unreachable"
           : before >= views
-            ? `party already has ${before} — would stay`
-            : `party has ${before} — would become ${views}`;
+            ? `counter already has ${before} — would stay`
+            : `counter has ${before} — would become ${views}`;
       console.log(`  article ${articleId}: redis ${views}, ${outcome}`);
       if (before !== null && before >= views) unchanged++;
       else migrated++;

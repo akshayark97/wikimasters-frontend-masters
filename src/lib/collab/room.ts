@@ -1,10 +1,10 @@
-import { COLLAB_SECRET, PARTYKIT_HOST, partyOrigin } from "./config";
+import { COLLAB_HOST, COLLAB_SECRET, collabOrigin } from "./config";
 import { roomName } from "./token";
 
 /**
  * Server-side control over an article's live editing session.
  *
- * The document itself lives in the PartyKit room, not here — this app only
+ * The document itself lives in the Durable Object, not here — this app only
  * needs to reach in when the article changes underneath it.
  */
 
@@ -20,10 +20,10 @@ import { roomName } from "./token";
  * back into the fresh room; the revert is still recorded in history either way.
  */
 export async function clearRoom(articleId: number): Promise<void> {
-  if (!COLLAB_SECRET || !PARTYKIT_HOST) return;
+  if (!COLLAB_SECRET || !COLLAB_HOST) return;
 
   const response = await fetch(
-    `${partyOrigin()}/party/${roomName(articleId)}`,
+    `${collabOrigin()}/collab/${roomName(articleId)}`,
     {
       method: "DELETE",
       headers: { "x-collab-secret": COLLAB_SECRET },
@@ -31,6 +31,6 @@ export async function clearRoom(articleId: number): Promise<void> {
   );
 
   if (!response.ok) {
-    throw new Error(`Party refused to clear the room: ${response.status}`);
+    throw new Error(`Worker refused to clear the room: ${response.status}`);
   }
 }

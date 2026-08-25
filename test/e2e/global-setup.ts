@@ -2,27 +2,57 @@ import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import dotenv from "dotenv";
+
+// playwright.config.ts loads .env.test and .env.test.local, not .env — and the
+// app reads .env for COLLAB_SECRET. wrangler is handed its vars explicitly, so
+// without this the two sides sign and verify with different secrets and every
+// collaboration request 401s. dotenv does not override what is already set, so
+// the test-specific files still win.
+dotenv.config({ quiet: true, path: ".env" });
 
 let devServer: ChildProcess | null = null;
 let partyServer: ChildProcess | null = null;
 
 /**
- * The collaboration party. Live co-editing runs over a WebSocket to it, so the
- * editor can't be exercised without one running — `partykit dev` reads the
- * same .env as the app, so the two share the signing secret.
+ * The collaboration worker. Live co-editing, presence, and view counts all run
+ * against it, so none of them can be exercised without one. `wrangler dev`
+ * serves the Durable Objects locally, with no Cloudflare account needed.
  */
 async function startParty() {
-  console.log("Starting PartyKit server...");
-  partyServer = spawn("npx", ["partykit", "dev", "--port", "1999"], {
-    env: { ...process.env, PLAYWRIGHT: "1" },
-    stdio: "inherit",
-    shell: true,
-  });
+  if (!process.env.COLLAB_SECRET) {
+    throw new Error(
+      "COLLAB_SECRET is not set. The app and the worker must share it, or " +
+        "every collaboration request will be refused.",
+    );
+  }
 
-  // Any HTTP answer means the worker is up: the party replies 405 to a plain
-  // GET, which waitForServer would keep waiting through.
-  await waitForAnyResponse("http://localhost:1999/party/warmup", 120000);
-  console.log("✅ PartyKit server is ready");
+  console.log("Starting collaboration worker...");
+  partyServer = spawn(
+    "npx",
+    [
+      "wrangler",
+      "dev",
+      "--port",
+      "8787",
+      // Secrets are not read from .env by wrangler the way partykit did, so
+      // the two sides are handed the same values explicitly.
+      "--var",
+      `COLLAB_SECRET:${process.env.COLLAB_SECRET ?? ""}`,
+      "--var",
+      `APP_URL:${process.env.APP_URL ?? "http://localhost:3000"}`,
+    ],
+    {
+      env: { ...process.env, PLAYWRIGHT: "1" },
+      stdio: "inherit",
+      shell: true,
+    },
+  );
+
+  // Any HTTP answer means it is up: the worker 404s an unknown path, which
+  // waitForServer would keep waiting through.
+  await waitForAnyResponse("http://localhost:8787/views/warmup", 180000);
+  console.log("✅ Collaboration worker is ready");
 }
 
 async function globalSetup() {
@@ -51,7 +81,7 @@ async function globalSetup() {
   await waitForServer("http://localhost:3000", 120000);
   console.log("✅ Dev server is ready");
 
-  // After the app, because the party seeds rooms by calling back into it.
+  // After the app, because the worker seeds rooms by calling back into it.
   await startParty();
 
   // Ensure Postgres sequences are at or above the current max(id) to avoid

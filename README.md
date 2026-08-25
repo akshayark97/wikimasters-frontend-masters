@@ -89,7 +89,7 @@ reports it plainly, and the table of contents doesn't involve a model at all.
   previous version, shown as a line diff with a `+n −n` summary.
 - **Presence** — who else is viewing or editing an article, over a socket to
   the article's presence room. Arriving and leaving are the socket opening and
-  closing, so the list moves as it happens; without a party running the
+  closing, so the list moves as it happens; without a worker running the
   indicator just stays hidden.
 - **Templates** — `/wiki/edit/new?template=<slug>` pre-fills the editor.
   Defined in `src/lib/templates.ts`; add one by appending to that array.
@@ -99,86 +99,91 @@ reports it plainly, and the table of contents doesn't involve a model at all.
 
 ### How co-editing works
 
-Each editor opens a WebSocket to a [PartyKit](https://www.partykit.io) room —
-one room per article, one Yjs document per room — and the Yjs sync protocol
-runs over that socket. Edits land as fast as they are typed, and reconnection,
-backoff, and catching up after a gap are the provider's job.
+Each editor opens a WebSocket to a [Cloudflare Durable Object](https://developers.cloudflare.com/durable-objects/)
+— one object per article, one Yjs document per object — and the y-websocket
+sync protocol runs over that socket. Edits land as fast as they are typed, and
+reconnection and catching up after a gap are the provider's job.
+
+Everything collaborative lives in one worker (`worker/`), with three object
+classes behind a small router:
+
+| Route | Object | What it is |
+| --- | --- | --- |
+| `wss://…/collab/article-<id>` | `CollabRoom` | the shared Yjs document |
+| `wss://…/presence/article-<id>` | `PresenceRoom` | who is here |
+| `…/views/article-<id>` | `ViewCounter` | the article's view count |
 
 Running it locally needs two processes:
 
 ```bash
 npm run dev          # the app, on :3000
-npm run dev:party    # the collaboration party, on :1999
+npm run dev:collab   # the collaboration worker, on :8787
 ```
 
-`partykit dev` reads the same `.env` as the app, so both sides share
-`COLLAB_SECRET` without any extra wiring. Deploy the party separately with
-`npm run party:deploy`, then point the app at it with `NEXT_PUBLIC_PARTYKIT_HOST`.
+`wrangler dev` runs the objects locally and needs no Cloudflare account.
 
 Worth knowing:
 
-- **The party is a separate origin**, so the Next.js session cookie never
+- **The worker is a separate origin**, so the Next.js session cookie never
   reaches it and it cannot ask Postgres who anyone is. Instead the app signs a
   short-lived ticket (`/api/collab/token`) after running the same authorization
-  check editing uses, and the party verifies the signature before accepting the
-  socket — including that the ticket names the room it is being used on. Without
-  that check a valid ticket for one article would open any article's document.
-  `test/unit/collab-token.test.ts` pins this down.
-- **Rooms are seeded server-side**, by the party calling back to
+  check editing uses, and the worker verifies the signature before accepting
+  the socket — including that the ticket names the room it is being used on.
+  Without that check a valid ticket for one article would open any article's
+  document. `test/unit/collab-token.test.ts` pins this down.
+- **Authorization happens in the router, not the objects**, so each object can
+  assume its caller has been vouched for. The identity is passed on from the
+  verified ticket, so a presence object never has to trust what a client said
+  about who it is.
+- **Rooms are seeded server-side**, by the worker calling back to
   `/api/collab/seed/[id]`. Letting the first client seed would mean two tabs
   arriving together each inserting the article text into their own copy, and
-  Yjs would faithfully merge both — the article, twice.
-- **The room is a session, not storage.** Postgres remains the durable copy;
-  the room snapshots into PartyKit's own storage so an evicted room comes back
-  as it was. Unsaved work still needs someone to press Save.
+  Yjs would faithfully merge both — the article, twice. A Durable Object is a
+  single instance, so there is no race to lose here.
+- **The object is a session, not storage.** Postgres remains the durable copy;
+  the document snapshots into the object's own storage so an evicted object
+  comes back as it was. Unsaved work still needs someone to press Save. A
+  snapshot larger than the 128 KiB storage limit is skipped, and that room
+  re-seeds from the database next time.
 - **A revert clears the room** (`clearRoom`), so the next editor re-seeds from
   the restored article rather than the text the revert undid.
-- **With no party running** the editor still works — it just stays local and
-  the badge shows offline, exactly as the new-article page does.
-- **Presence is a second party**, not awareness on the editing document,
-  because it covers people *reading* an article too — and a reader has no
-  business joining, or being able to write to, the shared Yjs document. It
-  reuses the same ticket scheme, with the display name signed into the token:
-  the party shows that name to everyone else on the page, so it must not be
-  something the client picks. Signed-out readers get no ticket and see nobody,
-  which is what it did when this ran on Redis too.
+- **With no worker configured** the editor still works — it stays local, the
+  presence bar hides, and view counts read as null. `NEXT_PUBLIC_COLLAB_HOST`
+  has no production default on purpose: it is baked into the browser bundle,
+  and a localhost fallback would point every visitor at their own machine.
+- **Binary frames arrive as Blobs** unless the server socket asks for
+  ArrayBuffers. `new Uint8Array(blob)` yields an *empty* array rather than
+  throwing, so the symptom is a decode error several layers away — hence the
+  explicit `binaryType` and the narrow `toBytes` helper.
 - **Neither the editor nor an article page goes network-idle** while open, so
   Playwright's `waitForLoadState("networkidle")` will hang on them — wait on a
   web assertion instead.
 
-### Deploying the party
+### Deploying the worker
 
-The order matters: the party seeds rooms by calling back into the app, so the
+The order matters: the worker seeds rooms by calling back into the app, so the
 app has to be reachable first.
 
 1. **Deploy the app**, and note its URL.
-2. **Log in** — `npx partykit login` (opens a browser; nothing else here works
-   until this is done).
-3. **Deploy the party** — `npm run party:deploy`. It prints the host it landed
-   on, something like `wikimasters-collab.<user>.partykit.dev`.
-4. **Give the party its environment**, both as secrets, since neither is in
-   `partykit.json` on purpose:
+2. **Log in** — `npx wrangler login` (opens a browser).
+3. **Give the worker its environment**:
 
    ```bash
-   npx partykit env add COLLAB_SECRET   # same value the app uses
-   npx partykit env add APP_URL         # the deployed app's URL, no trailing slash
-   npx partykit deploy                  # re-deploy so the party picks them up
+   npx wrangler secret put COLLAB_SECRET   # same value the app uses
+   # APP_URL is a plain var; set it in wrangler.jsonc under "vars", or:
+   npx wrangler deploy --var APP_URL:https://your-app.vercel.app
    ```
 
-5. **Point the app at the party** — set `NEXT_PUBLIC_PARTYKIT_HOST` to the host
-   from step 3 and redeploy the app.
-6. **Seed the view counts** — rooms live wherever the party runs, so counts in a
-   local `partykit dev` do not follow the deploy:
+4. **Deploy** — `npm run collab:deploy`. It prints the workers.dev host.
+5. **Point the app at it** — set `NEXT_PUBLIC_COLLAB_HOST` to that host and
+   redeploy the app.
+6. **Seed the view counts** — counters live wherever the worker runs, so counts
+   in a local `wrangler dev` do not follow the deploy:
 
    ```bash
-   NEXT_PUBLIC_PARTYKIT_HOST=<deployed host> \
+   NEXT_PUBLIC_COLLAB_HOST=<deployed host> \
      npm run views:backfill -- --from-snapshot --apply
    ```
-
-`APP_URL` deliberately has no default in `partykit.json`. It used to sit there
-as `http://localhost:3000`, which would have shipped to production and left
-every room seeding from a machine the party cannot reach — rooms would open
-empty and the first save would blank the article.
 
 ## Caching and counters
 
@@ -188,13 +193,13 @@ fits them:
 - **The article list** is cached by Next itself (`unstable_cache`, 60s, tagged
   `articles`). A hit costs nothing — no round-trip to anywhere — and writes
   drop it immediately with `revalidateTag` rather than waiting the window out.
-- **View counts** live one per article in the `views` party. This is the case
+- **View counts** live one per article in a `ViewCounter` Durable Object. This is the case
   a durable object is unambiguously good at: the object is single-threaded, so
   read-modify-write of a counter cannot race however many people open the
   article at once, and there is no compare-and-set dance to get that. Verified
   with 50 concurrent increments landing exactly 50 apart.
 
-A count is decoration on an article, not part of it, so if the party is
+A count is decoration on an article, not part of it, so if the worker is
 unreachable the page renders without a number rather than failing.
 
 ## Who can change what

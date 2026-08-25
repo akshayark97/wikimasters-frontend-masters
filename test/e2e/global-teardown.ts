@@ -13,8 +13,8 @@ async function globalTeardown() {
       process.kill(pid, "SIGTERM");
 
       if (partyPid) {
-        console.log(`Stopping PartyKit server (PID: ${partyPid})...`);
-        // Its own child holds port 1999, so kill the group rather than the
+        console.log(`Stopping collaboration worker (PID: ${partyPid})...`);
+        // Its own child holds port 8787, so kill the group rather than the
         // wrapper — otherwise the next run finds the port taken.
         try {
           process.kill(-partyPid, "SIGTERM");

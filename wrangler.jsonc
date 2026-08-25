@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wikimasters-collab",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+
+  // APP_URL is a plain var so it can differ per environment; COLLAB_SECRET is
+  // a secret, set with `wrangler secret put COLLAB_SECRET`. Neither is checked
+  // in, and APP_URL has no default on purpose — a localhost default would be
+  // wrong everywhere except one machine.
+  "vars": {},
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
+      { "name": "PRESENCE_ROOM", "class_name": "PresenceRoom" },
+      { "name": "VIEW_COUNTER", "class_name": "ViewCounter" }
+    ]
+  },
+
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_classes": ["CollabRoom", "PresenceRoom", "ViewCounter"]
+    }
+  ]
+}

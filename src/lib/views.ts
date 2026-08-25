@@ -1,9 +1,9 @@
 import "server-only";
-import { COLLAB_SECRET, PARTYKIT_HOST, partyOrigin } from "@/lib/collab/config";
+import { COLLAB_HOST, COLLAB_SECRET, collabOrigin } from "@/lib/collab/config";
 import { roomName } from "@/lib/collab/token";
 
 /**
- * View counts, held one per article in the `views` party.
+ * View counts, held one per article in a ViewCounter Durable Object.
  *
  * Server-only: the shared secret authorizes the call, so this must never reach
  * a browser bundle. The article page reads the count through a server action.
@@ -13,14 +13,14 @@ import { roomName } from "@/lib/collab/token";
  */
 
 function viewsUrl(articleId: number): string {
-  return `${partyOrigin()}/parties/views/${roomName(articleId)}`;
+  return `${collabOrigin()}/views/${roomName(articleId)}`;
 }
 
-/** Count this view, and return the new total. Null if the party is unreachable. */
+/** Count this view, and return the new total. Null if the worker is unreachable. */
 export async function incrementViews(
   articleId: number,
 ): Promise<number | null> {
-  if (!COLLAB_SECRET || !PARTYKIT_HOST) return null;
+  if (!COLLAB_SECRET || !COLLAB_HOST) return null;
 
   try {
     const response = await fetch(viewsUrl(articleId), {
