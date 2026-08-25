@@ -30,6 +30,43 @@ export default class ViewsServer implements Party.Server {
       return Response.json({ views: current });
     }
 
+    /**
+     * Seed a count carried over from somewhere else.
+     *
+     * Takes the higher of what is here and what is offered, rather than
+     * overwriting: a backfill is the kind of thing that gets run twice, and
+     * this way the second run is a no-op instead of throwing away the views
+     * counted between them.
+     */
+    if (request.method === "PUT") {
+      let body: { views?: unknown };
+      try {
+        body = (await request.json()) as { views?: unknown };
+      } catch {
+        return new Response("Bad body", { status: 400 });
+      }
+
+      const seed = Number(body.views);
+      if (!Number.isInteger(seed) || seed < 0) {
+        return new Response("Bad view count", { status: 400 });
+      }
+
+      const merged = Math.max(current, seed);
+      await this.room.storage.put(KEY, merged);
+      return Response.json({ views: merged });
+    }
+
+    /**
+     * Reset the count to zero.
+     *
+     * Only reason this exists: a seeded count is merged upwards, so there is
+     * otherwise no way to correct a room that holds a number it shouldn't.
+     */
+    if (request.method === "DELETE") {
+      await this.room.storage.delete(KEY);
+      return Response.json({ views: 0 });
+    }
+
     if (request.method !== "POST") {
       return new Response("Method not allowed", { status: 405 });
     }

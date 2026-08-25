@@ -15,6 +15,7 @@
     "format": "biome format --write",
     "db:seed": "tsx src/db/seed.ts",
     "db:embed": "tsx src/scripts/embed-articles.ts",
+    "views:backfill": "tsx src/scripts/backfill-views.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "test": "vitest --run",
