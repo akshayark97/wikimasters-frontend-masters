@@ -88,8 +88,6 @@ Create a test user in your Stack project first, then add the credentials here.
 **Other Required Services:**
 
 ```bash
-UPSTASH_REDIS_REST_URL=your-redis-url
-UPSTASH_REDIS_REST_TOKEN=your-redis-token
 ANTHROPIC_API_KEY=your-anthropic-api-key
 ```
 

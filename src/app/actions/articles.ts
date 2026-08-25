@@ -1,13 +1,21 @@
 "use server";
 
 import { eq } from "drizzle-orm";
+import { revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
+import { generateArticleEmbedding } from "@/ai/embeddings";
 import { summarizeArticle } from "@/ai/summarize";
-import redis from "@/cache";
-import { authorizeUserToEditArticle } from "@/db/authz";
+import {
+  authorizeUserToDeleteArticle,
+  authorizeUserToEditArticle,
+} from "@/db/authz";
 import db from "@/db/index";
 import { articles } from "@/db/schema";
 import { ensureUserExists } from "@/db/sync-user";
+import { ARTICLES_TAG } from "@/lib/data/articles";
+import { recordRevision } from "@/lib/data/revisions";
+import { setArticleTags } from "@/lib/data/tags";
+import { parseTagInput } from "@/lib/tags";
 import { stackServerApp } from "@/stack/server";
 
 export type CreateArticleInput = {
@@ -15,13 +23,41 @@ export type CreateArticleInput = {
   content: string;
   authorId: string;
   imageUrl?: string;
+  /** Comma-separated tag field from the editor, e.g. "react, caching". */
+  tags?: string;
 };
 
 export type UpdateArticleInput = {
   title?: string;
   content?: string;
   imageUrl?: string;
+  tags?: string;
 };
+
+/**
+ * Save the article's tags and its embedding for related-article search. Both
+ * are extras on top of the article, so a failure here is logged rather than
+ * failing the author's save.
+ */
+async function syncTagsAndEmbedding(
+  articleId: number,
+  article: { title: string; content: string; summary?: string | null },
+  tags?: string,
+) {
+  try {
+    await setArticleTags(articleId, parseTagInput(tags));
+
+    const embedding = await generateArticleEmbedding(article);
+    if (embedding) {
+      await db
+        .update(articles)
+        .set({ embedding })
+        .where(eq(articles.id, articleId));
+    }
+  } catch (err) {
+    console.warn(`⚠️ Failed to save tags/embedding for ${articleId}`, err);
+  }
+}
 
 export async function createArticle(data: CreateArticleInput) {
   const user = await stackServerApp.getUser();
@@ -50,8 +86,18 @@ export async function createArticle(data: CreateArticleInput) {
     .returning({ id: articles.id });
 
   const articleId = response[0]?.id;
-  // delete all the articles from redis cache, so that next time when we fetch the articles, it will be a cache miss and we will get the updated list of articles including the newly created one.
-  redis.del("articles:all");
+
+  if (articleId) {
+    await syncTagsAndEmbedding(
+      articleId,
+      { title: data.title, content: data.content, summary },
+      data.tags,
+    );
+  }
+
+  // Drop the cached article list so the new article shows up immediately
+  // rather than at the end of the cache window.
+  revalidateTag(ARTICLES_TAG, "max");
   return { success: true, message: "Article create logged", id: articleId };
 }
 
@@ -69,6 +115,15 @@ export async function updateArticle(id: string, data: UpdateArticleInput) {
 
   console.log("📝 updateArticle called:", { id, ...data });
 
+  // Snapshot the current version before overwriting it, so /wiki/[id]/history
+  // can diff what this edit changed. History is a nice-to-have, so a failure
+  // here is logged rather than blocking the edit.
+  try {
+    await recordRevision(+id, user.id);
+  } catch (err) {
+    console.warn(`⚠️ Failed to record a revision for ${id}`, err);
+  }
+
   /** uncomment where you got openai api key from vercel */
   const summary = await summarizeArticle(data.title || "", data.content || "");
   const _response = await db
@@ -81,6 +136,15 @@ export async function updateArticle(id: string, data: UpdateArticleInput) {
     })
     .where(eq(articles.id, +id));
 
+  await syncTagsAndEmbedding(
+    +id,
+    { title: data.title ?? "", content: data.content ?? "", summary },
+    data.tags,
+  );
+
+  // Keep the cached list in step with the edit.
+  revalidateTag(ARTICLES_TAG, "max");
+
   return { success: true, message: `Article ${id} update logged` };
 }
 
@@ -90,7 +154,8 @@ export async function deleteArticle(id: string) {
     throw new Error("❌ Unauthorized");
   }
 
-  if (!(await authorizeUserToEditArticle(user.id, +id))) {
+  // Narrower than editing on purpose — deleting an article is not undoable.
+  if (!(await authorizeUserToDeleteArticle(user.id, +id))) {
     throw new Error(
       "❌ Forbidden: You do not have permission to delete this article.",
     );
@@ -99,6 +164,10 @@ export async function deleteArticle(id: string) {
   console.log("🗑️ deleteArticle called:", id);
 
   const _response = await db.delete(articles).where(eq(articles.id, +id));
+
+  // Was missing: without this a deleted article stayed on the home page until
+  // the cache window ran out.
+  revalidateTag(ARTICLES_TAG, "max");
 
   return { success: true, message: `Article ${id} delete logged (stub)` };
 }

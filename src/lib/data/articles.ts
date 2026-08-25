@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import redis from "@/cache";
+import { unstable_cache } from "next/cache";
 import db from "@/db/index";
 import { articles, usersSync } from "@/db/schema";
 
@@ -15,14 +15,15 @@ export type ArticleList = {
   imageUrl?: string | null;
 };
 
-export async function getArticles(): Promise<ArticleList[]> {
-  const cached = await redis.get<ArticleList[]>("articles:all");
-  if (cached) {
-    console.log("🎯 Get Articles Cache Hit!");
-    return cached;
-  }
+/**
+ * Tag every cached entry derived from the article list carries, so a write can
+ * drop them all with one revalidateTag.
+ */
+export const ARTICLES_TAG = "articles";
 
-  const response = await db
+async function selectArticles(): Promise<ArticleList[]> {
+  console.log("🏹 Get Articles Cache Miss!");
+  return db
     .select({
       title: articles.title,
       id: articles.id,
@@ -33,18 +34,21 @@ export async function getArticles(): Promise<ArticleList[]> {
     })
     .from(articles)
     .leftJoin(usersSync, eq(articles.authorId, usersSync.id));
-
-  console.log("🏹 Get Articles Cache Miss!");
-  // Store cache as JSON so we can retrieve a typed array later
-  try {
-    await redis.set("articles:all", JSON.stringify(response), {
-      ex: 60,
-    });
-  } catch (err) {
-    console.warn("Failed to set articles cache", err);
-  }
-  return response as unknown as ArticleList[];
 }
+
+/**
+ * Every article, for the home page.
+ *
+ * Cached by Next itself rather than in an external store: the result is shared
+ * across requests and across renders, and a hit costs nothing at all — no
+ * round-trip to anywhere. The 60s window matches the TTL this used to keep in
+ * Redis, and writes drop it immediately with `revalidateTag(ARTICLES_TAG)`
+ * rather than waiting the window out.
+ */
+export const getArticles = unstable_cache(selectArticles, ["articles:all"], {
+  revalidate: 60,
+  tags: [ARTICLES_TAG],
+});
 
 export type ArticleWithAuthor = {
   id: number;

@@ -7,14 +7,20 @@ import type React from "react";
 import { useState } from "react";
 import { createArticle, updateArticle } from "@/app/actions/articles";
 import { uploadFile } from "@/app/actions/upload";
+import WritingAssistant from "@/components/assistant/writing-assistant";
+import CollabStatusBadge from "@/components/collab/collab-status";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useCollabFields } from "@/lib/collab/use-collab-fields";
+import { MAX_TAGS_PER_ARTICLE } from "@/lib/tags";
 
 interface WikiEditorProps {
   initialTitle?: string;
   initialContent?: string;
+  /** Comma-separated tag names, e.g. "React, Caching". */
+  initialTags?: string;
   isEditing?: boolean;
   articleId?: string;
   userId?: string;
@@ -28,12 +34,30 @@ interface FormErrors {
 export default function WikiEditor({
   initialTitle = "",
   initialContent = "",
+  initialTags = "",
   isEditing = false,
   articleId,
   userId = "user-1",
 }: WikiEditorProps) {
-  const [title, setTitle] = useState(initialTitle);
-  const [content, setContent] = useState(initialContent);
+  // Title and content are shared with anyone else editing this article; on the
+  // new-article page there is nothing to share yet, so they stay local.
+  const collabArticleId =
+    isEditing && articleId && Number.isInteger(Number(articleId))
+      ? Number(articleId)
+      : null;
+  const {
+    title,
+    setTitle,
+    content,
+    setContent,
+    status: collabStatus,
+  } = useCollabFields({
+    articleId: collabArticleId,
+    initialTitle,
+    initialContent,
+  });
+
+  const [tags, setTags] = useState(initialTags);
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -95,6 +119,7 @@ export default function WikiEditor({
         content: content.trim(),
         imageUrl,
         authorId: userId,
+        tags: tags.trim(),
       };
 
       if (isEditing && articleId) {
@@ -168,6 +193,31 @@ export default function WikiEditor({
           </CardContent>
         </Card>
 
+        {/* Tags Section */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Tags</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              <Label htmlFor="tags">
+                Tags (comma separated, up to {MAX_TAGS_PER_ARTICLE})
+              </Label>
+              <Input
+                id="tags"
+                name="tags"
+                type="text"
+                placeholder="e.g. React, Caching, Server Components"
+                value={tags}
+                onChange={(e) => setTags(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Tags group related articles and improve search results.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Content Section */}
         <Card>
           <CardHeader>
@@ -175,7 +225,10 @@ export default function WikiEditor({
           </CardHeader>
           <CardContent>
             <div className="space-y-2">
-              <Label htmlFor="content">Content (Markdown) *</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="content">Content (Markdown) *</Label>
+                <CollabStatusBadge status={collabStatus} />
+              </div>
               <div
                 className={`border rounded-md ${
                   errors.content ? "border-destructive" : ""
@@ -203,6 +256,14 @@ export default function WikiEditor({
               {errors.content && (
                 <p className="text-sm text-destructive">{errors.content}</p>
               )}
+
+              {/* Applying a correction goes through setContent like any other
+                  edit, so it syncs to anyone else in the document. */}
+              <WritingAssistant
+                title={title}
+                content={content}
+                onApply={setContent}
+              />
             </div>
           </CardContent>
         </Card>

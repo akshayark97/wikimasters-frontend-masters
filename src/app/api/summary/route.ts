@@ -1,9 +1,10 @@
 import { eq, isNull } from "drizzle-orm";
+import { revalidateTag } from "next/cache";
 import { type NextRequest, NextResponse } from "next/server";
 import { summarizeArticle } from "@/ai/summarize";
-import redis from "@/cache";
 import db from "@/db";
 import { articles } from "@/db/schema";
+import { ARTICLES_TAG } from "@/lib/data/articles";
 
 export async function GET(req: NextRequest) {
   if (
@@ -49,11 +50,7 @@ export async function GET(req: NextRequest) {
   if (updated > 0) {
     // Clear articles cache used by getArticles
 
-    try {
-      await redis.del("articles:all");
-    } catch (er) {
-      console.warn("⚠️ Failed to clear articles cache", er);
-    }
+    revalidateTag(ARTICLES_TAG, "max");
   }
   console.log(`🤖 Concluding AI summary job, updated ${updated} rows`);
 

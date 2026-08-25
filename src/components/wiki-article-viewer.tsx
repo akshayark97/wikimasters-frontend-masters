@@ -13,8 +13,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import rehypeSlug from "rehype-slug";
 import { deleteArticleForm } from "@/app/actions/articles";
 import { incrementPageViews } from "@/app/actions/pageviews";
+import { type TagChip, TagChips } from "@/components/tags/tag-chips";
+import TableOfContents from "@/components/toc/table-of-contents";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -31,11 +34,16 @@ interface ViewerArticle {
 interface WikiArticleViewerProps {
   article: ViewerArticle;
   canEdit?: boolean;
+  /** Separate from `canEdit`: anyone signed in may edit, only the author may delete. */
+  canDelete?: boolean;
+  tags?: TagChip[];
 }
 
 export default function WikiArticleViewer({
   article,
   canEdit = false,
+  canDelete = false,
+  tags = [],
 }: WikiArticleViewerProps) {
   // local state to show updated pageviews after increment
   const [localPageviews, setLocalPageviews] = useState<number | null>(null);
@@ -97,6 +105,8 @@ export default function WikiArticleViewer({
               <span className="ml-1">views</span>
             </div>
           </div>
+
+          <TagChips tags={tags} className="mt-4" />
         </div>
 
         {/* Edit Button - Only shown if user has edit permissions */}
@@ -110,17 +120,19 @@ export default function WikiArticleViewer({
             </Link>
 
             {/* Delete form calls the server action wrapper */}
-            <form action={deleteArticleForm}>
-              <input type="hidden" name="id" value={String(article.id)} />
-              <Button
-                type="submit"
-                variant="destructive"
-                className="ml-2 cursor-pointer"
-              >
-                <Trash className="h-4 w-4 mr-2" />
-                Delete
-              </Button>
-            </form>
+            {canDelete && (
+              <form action={deleteArticleForm}>
+                <input type="hidden" name="id" value={String(article.id)} />
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  className="ml-2 cursor-pointer"
+                >
+                  <Trash className="h-4 w-4 mr-2" />
+                  Delete
+                </Button>
+              </form>
+            )}
           </div>
         )}
       </div>
@@ -143,23 +155,39 @@ export default function WikiArticleViewer({
             </div>
           )}
 
+          <TableOfContents content={article.content} />
+
           {/* Rendered Markdown Content */}
           <div className="prose prose-stone dark:prose-invert max-w-none">
             <ReactMarkdown
+              // Gives every heading an id so the table of contents has
+              // something to link to. src/lib/toc.ts derives its anchors with
+              // the same slugger, which is what keeps the two in agreement.
+              rehypePlugins={[rehypeSlug]}
               components={{
-                // Customize heading styles
-                h1: ({ children }) => (
-                  <h1 className="text-3xl font-bold mt-8 mb-4 text-foreground">
+                // Customize heading styles. `id` comes from rehype-slug, and
+                // scroll-mt keeps a jumped-to heading clear of the header.
+                h1: ({ children, id }) => (
+                  <h1
+                    id={id}
+                    className="scroll-mt-24 text-3xl font-bold mt-8 mb-4 text-foreground"
+                  >
                     {children}
                   </h1>
                 ),
-                h2: ({ children }) => (
-                  <h2 className="text-2xl font-semibold mt-6 mb-3 text-foreground">
+                h2: ({ children, id }) => (
+                  <h2
+                    id={id}
+                    className="scroll-mt-24 text-2xl font-semibold mt-6 mb-3 text-foreground"
+                  >
                     {children}
                   </h2>
                 ),
-                h3: ({ children }) => (
-                  <h3 className="text-xl font-semibold mt-4 mb-2 text-foreground">
+                h3: ({ children, id }) => (
+                  <h3
+                    id={id}
+                    className="scroll-mt-24 text-xl font-semibold mt-4 mb-2 text-foreground"
+                  >
                     {children}
                   </h3>
                 ),
@@ -253,17 +281,19 @@ export default function WikiArticleViewer({
               </Button>
             </Link>
 
-            <form action={deleteArticleForm}>
-              <input type="hidden" name="id" value={String(article.id)} />
-              <Button
-                type="submit"
-                variant="destructive"
-                className="cursor-pointer"
-              >
-                <Trash className="h-4 w-4 mr-2" />
-                Delete
-              </Button>
-            </form>
+            {canDelete && (
+              <form action={deleteArticleForm}>
+                <input type="hidden" name="id" value={String(article.id)} />
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  className="cursor-pointer"
+                >
+                  <Trash className="h-4 w-4 mr-2" />
+                  Delete
+                </Button>
+              </form>
+            )}
           </div>
         )}
       </div>

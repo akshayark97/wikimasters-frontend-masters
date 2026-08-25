@@ -15,6 +15,48 @@
       "when": 1778865652334,
       "tag": "0001_true_vanisher",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1786965217242,
+      "tag": "0002_enable_search_extensions",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1786965225983,
+      "tag": "0003_search_tags_embeddings",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1786965239148,
+      "tag": "0004_embedding_hnsw_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1787419442836,
+      "tag": "0005_embedding_dimensions_768",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1787431328125,
+      "tag": "0006_comments_and_revisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1787595064420,
+      "tag": "0007_unknown_shatterstar",
+      "breakpoints": true
     }
   ]
 }

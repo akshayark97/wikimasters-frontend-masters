@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["esnext"],
+    "types": ["@cloudflare/workers-types"],
+    "noEmit": true,
+    "jsx": "preserve"
+  },
+  "include": [
+    "**/*.ts",
+    "../src/lib/collab/token.ts",
+    "../src/lib/collab/fields.ts",
+    "../src/lib/presence.ts"
+  ],
+  "exclude": []
+}

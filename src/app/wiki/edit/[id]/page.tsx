@@ -1,4 +1,8 @@
+import PresenceBar from "@/components/presence/presence-bar";
 import WikiEditor from "@/components/wiki-editor";
+import { getArticleById } from "@/lib/data/articles";
+import { getTagsForArticle } from "@/lib/data/tags";
+import { formatTagInput } from "@/lib/tags";
 import { stackServerApp } from "@/stack/server";
 
 interface EditArticlePageProps {
@@ -12,17 +16,24 @@ export default async function EditArticlePage({
 }: EditArticlePageProps) {
   const { id } = await params;
 
-  const user = await stackServerApp.getUser({ or: "redirect" });
+  // Signing in is the only requirement to open the editor — anyone may improve
+  // an article. What a save is actually allowed to do is decided server-side by
+  // authorizeUserToEditArticle, which is where the rule belongs; a check here
+  // could only ever be a convenience.
+  await stackServerApp.getUser({ or: "redirect" });
 
-  // we'll uncomment this later when the articles have real IDs
-  if (user.id !== id) {
-    stackServerApp.redirectToHome();
-  }
+  // The shared editing session seeds its document from the saved article, so
+  // the form has to open on that same text — starting from the placeholder
+  // below would mean the first sync visibly replaced whatever you were shown,
+  // and could push the placeholder into everyone else's editor.
+  const article = Number.isInteger(Number(id))
+    ? await getArticleById(Number(id))
+    : null;
 
-  // In a real app, you would fetch the article data here
-  // For now, we'll just show some mock data if it's not "new"
+  // Falls back to the original scaffold when there is no such article.
   const mockData =
-    id !== "new"
+    article ??
+    (id !== "new"
       ? {
           title: `Sample Article ${id}`,
           content: `# Sample Article ${id}
@@ -41,14 +52,28 @@ console.log("Hello from article ${id}");
 
 This would normally be fetched from your API.`,
         }
-      : {};
+      : {});
+
+  // Pre-fill the tag field with the tags the article already has.
+  const existingTags = Number.isNaN(Number(id))
+    ? []
+    : await getTagsForArticle(Number(id));
 
   return (
-    <WikiEditor
-      initialTitle={mockData.title}
-      initialContent={mockData.content}
-      isEditing={true}
-      articleId={id}
-    />
+    <>
+      {!Number.isNaN(Number(id)) && (
+        <div className="mx-auto max-w-4xl px-4 pb-2">
+          <PresenceBar articleId={Number(id)} mode="editing" />
+        </div>
+      )}
+
+      <WikiEditor
+        initialTitle={mockData.title}
+        initialContent={mockData.content}
+        initialTags={formatTagInput(existingTags)}
+        isEditing={true}
+        articleId={id}
+      />
+    </>
   );
 }
