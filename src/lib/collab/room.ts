@@ -1,4 +1,4 @@
-import { COLLAB_SECRET, partyOrigin } from "./config";
+import { COLLAB_SECRET, PARTYKIT_HOST, partyOrigin } from "./config";
 import { roomName } from "./token";
 
 /**
@@ -20,7 +20,7 @@ import { roomName } from "./token";
  * back into the fresh room; the revert is still recorded in history either way.
  */
 export async function clearRoom(articleId: number): Promise<void> {
-  if (!COLLAB_SECRET) return;
+  if (!COLLAB_SECRET || !PARTYKIT_HOST) return;
 
   const response = await fetch(
     `${partyOrigin()}/party/${roomName(articleId)}`,

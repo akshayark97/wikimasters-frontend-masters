@@ -1,5 +1,5 @@
 import "server-only";
-import { COLLAB_SECRET, partyOrigin } from "@/lib/collab/config";
+import { COLLAB_SECRET, PARTYKIT_HOST, partyOrigin } from "@/lib/collab/config";
 import { roomName } from "@/lib/collab/token";
 
 /**
@@ -20,7 +20,7 @@ function viewsUrl(articleId: number): string {
 export async function incrementViews(
   articleId: number,
 ): Promise<number | null> {
-  if (!COLLAB_SECRET) return null;
+  if (!COLLAB_SECRET || !PARTYKIT_HOST) return null;
 
   try {
     const response = await fetch(viewsUrl(articleId), {

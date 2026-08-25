@@ -66,8 +66,11 @@ export function useCollabFields({
 }) {
   const [title, setTitleState] = useState(initialTitle);
   const [content, setContentState] = useState(initialContent);
+  // No host configured means no party to reach: the editor is local state and
+  // says so, the same as the new-article page.
+  const collaborative = articleId !== null && PARTYKIT_HOST !== "";
   const [status, setStatus] = useState<CollabStatus>(
-    articleId === null ? "off" : "connecting",
+    collaborative ? "connecting" : "off",
   );
 
   const docRef = useRef<Y.Doc | null>(null);
@@ -146,7 +149,7 @@ export function useCollabFields({
   );
 
   useEffect(() => {
-    if (articleId === null) return;
+    if (!collaborative || articleId === null) return;
 
     const provider = new YPartyKitProvider(
       PARTYKIT_HOST,
@@ -207,7 +210,7 @@ export function useCollabFields({
       docRef.current = null;
       provider.destroy();
     };
-  }, [articleId, applyRemote, setField]);
+  }, [articleId, collaborative, applyRemote, setField]);
 
   const setTitle = useCallback(
     (next: string) => setField(TITLE_FIELD, next),

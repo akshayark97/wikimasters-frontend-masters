@@ -23,6 +23,9 @@ export default function PresenceBar({
   const [others, setOthers] = useState<Presence[]>([]);
 
   useEffect(() => {
+    // Nothing to connect to; the bar stays hidden, as it does when alone.
+    if (PARTYKIT_HOST === "") return;
+
     let active = true;
 
     const socket = new PartySocket({
