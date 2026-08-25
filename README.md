@@ -87,8 +87,9 @@ reports it plainly, and the table of contents doesn't involve a model at all.
   signing in is needed to post, and you can delete your own comments.
 - **Revision history** (`/wiki/[id]/history`) — every edit snapshots the
   previous version, shown as a line diff with a `+n −n` summary.
-- **Presence** — who else is viewing or editing an article, from a Redis
-  heartbeat polled every 5s. Needs the Upstash env vars; without them the
+- **Presence** — who else is viewing or editing an article, over a socket to
+  the article's presence room. Arriving and leaving are the socket opening and
+  closing, so the list moves as it happens; without a party running the
   indicator just stays hidden.
 - **Templates** — `/wiki/edit/new?template=<slug>` pre-fills the editor.
   Defined in `src/lib/templates.ts`; add one by appending to that array.
@@ -134,9 +135,16 @@ Worth knowing:
   the restored article rather than the text the revert undid.
 - **With no party running** the editor still works — it just stays local and
   the badge shows offline, exactly as the new-article page does.
-- **The editor never goes network-idle** while it is open, so Playwright's
-  `waitForLoadState("networkidle")` will hang on it — wait on a web assertion
-  instead.
+- **Presence is a second party**, not awareness on the editing document,
+  because it covers people *reading* an article too — and a reader has no
+  business joining, or being able to write to, the shared Yjs document. It
+  reuses the same ticket scheme, with the display name signed into the token:
+  the party shows that name to everyone else on the page, so it must not be
+  something the client picks. Signed-out readers get no ticket and see nobody,
+  which is what the Redis version did too.
+- **Neither the editor nor an article page goes network-idle** while open, so
+  Playwright's `waitForLoadState("networkidle")` will hang on them — wait on a
+  web assertion instead.
 
 ## Who can change what
 

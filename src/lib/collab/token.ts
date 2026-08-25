@@ -15,6 +15,12 @@
 export type CollabClaims = {
   articleId: number;
   userId: string;
+  /**
+   * Display name, for presence. Signed rather than sent by the client: the
+   * name is shown to everyone else on the article, and a client that chose its
+   * own would be a way to appear as somebody else.
+   */
+  name?: string;
   /** Unix seconds. Kept short — a token is only needed to open a socket. */
   exp: number;
 };

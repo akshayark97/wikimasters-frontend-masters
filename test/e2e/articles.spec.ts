@@ -115,10 +115,11 @@ test.describe("Article CRUD Operations (Authenticated)", () => {
 
     // Navigate to edit page
     await page.goto(`/wiki/edit/${articleId}`);
-    // Not "networkidle": the editor polls for other people's edits, so this
-    // page never goes quiet for the 500ms that would satisfy it. Waiting for
-    // the form to hold the saved article is both deterministic and a stronger
-    // check — it fails if the editor opens on anything but the real content.
+    // Not "networkidle": the editor holds sockets open for co-editing and
+    // presence, so this page never goes quiet for the 500ms that would satisfy
+    // it. Waiting for the form to hold the saved article is both deterministic
+    // and a stronger check — it fails if the editor opens on anything but the
+    // real content.
     await expect(page.locator('input[name="title"]')).toHaveValue(
       originalTitle,
       { timeout: 20000 },

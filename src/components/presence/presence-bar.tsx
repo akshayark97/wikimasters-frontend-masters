@@ -1,15 +1,17 @@
 "use client";
 
+import PartySocket from "partysocket";
 import { useEffect, useState } from "react";
+import { PARTYKIT_HOST } from "@/lib/collab/config";
+import { roomName } from "@/lib/collab/token";
 import type { Presence, PresenceMode } from "@/lib/presence";
 
-/** Must stay below STALE_AFTER_MS in src/lib/presence.ts. */
-const POLL_MS = 5000;
-
 /**
- * "Who else is here" for an article. Checks in on a timer and shows everyone
- * else currently present. Renders nothing when you're alone, so the page is
- * unchanged for the common case.
+ * "Who else is here" for an article, over a socket to its presence room.
+ *
+ * Arriving and leaving are the socket opening and closing, so the list updates
+ * as it happens rather than on a timer. Renders nothing when you're alone, so
+ * the page is unchanged for the common case.
  */
 export default function PresenceBar({
   articleId,
@@ -23,29 +25,48 @@ export default function PresenceBar({
   useEffect(() => {
     let active = true;
 
-    const tick = async () => {
-      try {
-        // A plain fetch, not a server action: an action would re-render this
-        // route's server components and reset the editor form mid-edit.
-        const response = await fetch("/api/presence", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ articleId, mode }),
-        });
-        if (!response.ok) return;
-        const present: Presence[] = await response.json();
-        if (active) setOthers(present);
-      } catch {
-        // Presence is decoration — a failed poll just leaves the last list up.
-      }
-    };
+    const socket = new PartySocket({
+      host: PARTYKIT_HOST,
+      party: "presence",
+      room: roomName(articleId),
+      // Fetched per connection, so a reconnect after a long idle presents a
+      // fresh ticket rather than the expired one it started with. A signed-out
+      // reader gets none, the party refuses, and the bar stays empty — which
+      // is the intended outcome, not a failure.
+      query: async () => {
+        try {
+          const response = await fetch("/api/presence/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ articleId }),
+          });
+          if (!response.ok) return { mode };
+          const data = (await response.json()) as { token?: string };
+          return { token: data.token ?? "", mode };
+        } catch {
+          return { mode };
+        }
+      },
+    });
 
-    tick();
-    const timer = setInterval(tick, POLL_MS);
+    socket.addEventListener("message", (event) => {
+      if (!active) return;
+      try {
+        setOthers(JSON.parse(event.data as string) as Presence[]);
+      } catch {
+        // Presence is decoration; a malformed frame just leaves the last list.
+      }
+    });
+
+    // The socket retries on its own, but while it is down the names on screen
+    // are stale — better to show nobody than people who may have left.
+    socket.addEventListener("close", () => {
+      if (active) setOthers([]);
+    });
 
     return () => {
       active = false;
-      clearInterval(timer);
+      socket.close();
     };
   }, [articleId, mode]);
 

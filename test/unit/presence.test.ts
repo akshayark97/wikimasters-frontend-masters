@@ -1,120 +1,77 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import redis from "@/cache";
-import { heartbeat, readPresence } from "@/lib/presence";
+import { describe, expect, it } from "vitest";
+import { buildRoster, type Presence, parseMode } from "@/lib/presence";
 
-vi.mock("@/cache");
+/**
+ * Turning an article's open connections into the list one person sees.
+ *
+ * The rules here are all ones the bar would get visibly wrong if they broke:
+ * counting yourself, counting a second tab as a second person, or showing
+ * someone as reading while they are typing into the same article.
+ */
 
-/** Matches STALE_AFTER_MS in src/lib/presence.ts. */
-const STALE_AFTER_MS = 20_000;
+const person = (
+  userId: string,
+  name: string,
+  mode: Presence["mode"] = "viewing",
+): Presence => ({ userId, name, mode });
 
-const entry = (name: string, mode: "viewing" | "editing", ageMs = 0) =>
-  JSON.stringify({ name, mode, ts: Date.now() - ageMs });
+describe("buildRoster", () => {
+  it("leaves you out of your own list", () => {
+    const roster = buildRoster(
+      [person("me", "Ada"), person("them", "Grace")],
+      "me",
+    );
 
-describe("presence", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(redis.hset).mockResolvedValue(1);
-    vi.mocked(redis.expire).mockResolvedValue(1);
-    vi.mocked(redis.hdel).mockResolvedValue(1);
-    vi.mocked(redis.hgetall).mockResolvedValue({});
+    expect(roster.map((p) => p.userId)).toEqual(["them"]);
   });
 
-  describe("readPresence", () => {
-    it("excludes the caller from their own list", async () => {
-      vi.mocked(redis.hgetall).mockResolvedValue({
-        "user-1": entry("Ada", "viewing"),
-        "user-2": entry("Grace", "viewing"),
-      });
+  it("counts one person once however many tabs they have open", () => {
+    const roster = buildRoster([
+      person("them", "Grace"),
+      person("them", "Grace"),
+      person("them", "Grace"),
+    ]);
 
-      const present = await readPresence(1, "user-1");
-
-      expect(present).toEqual([
-        { userId: "user-2", name: "Grace", mode: "viewing" },
-      ]);
-    });
-
-    it("drops entries past the freshness window and clears them", async () => {
-      vi.mocked(redis.hgetall).mockResolvedValue({
-        "user-1": entry("Ada", "viewing"),
-        "user-2": entry("Grace", "viewing", STALE_AFTER_MS + 1000),
-      });
-
-      const present = await readPresence(1);
-
-      expect(present).toEqual([
-        { userId: "user-1", name: "Ada", mode: "viewing" },
-      ]);
-      expect(redis.hdel).toHaveBeenCalledWith("presence:1", "user-2");
-    });
-
-    it("sorts editors first, then by name", async () => {
-      vi.mocked(redis.hgetall).mockResolvedValue({
-        "user-1": entry("Zoe", "viewing"),
-        "user-2": entry("Ada", "viewing"),
-        "user-3": entry("Grace", "editing"),
-      });
-
-      const present = await readPresence(1);
-
-      expect(present.map((p) => p.name)).toEqual(["Grace", "Ada", "Zoe"]);
-    });
-
-    it("tolerates entries Upstash has already parsed into objects", async () => {
-      vi.mocked(redis.hgetall).mockResolvedValue({
-        "user-1": { name: "Ada", mode: "editing", ts: Date.now() },
-      });
-
-      const present = await readPresence(1);
-
-      expect(present).toEqual([
-        { userId: "user-1", name: "Ada", mode: "editing" },
-      ]);
-    });
-
-    it("returns an empty list when the key is missing", async () => {
-      vi.mocked(redis.hgetall).mockResolvedValue(null);
-
-      await expect(readPresence(1)).resolves.toEqual([]);
-    });
-
-    it("returns an empty list rather than throwing when Redis is down", async () => {
-      vi.mocked(redis.hgetall).mockRejectedValue(new Error("unreachable"));
-
-      await expect(readPresence(1)).resolves.toEqual([]);
-    });
+    expect(roster).toHaveLength(1);
   });
 
-  describe("heartbeat", () => {
-    it("records the user, refreshes the key, and returns everyone else", async () => {
-      vi.mocked(redis.hgetall).mockResolvedValue({
-        "user-1": entry("Ada", "editing"),
-        "user-2": entry("Grace", "viewing"),
-      });
+  it("shows someone as editing if any of their tabs is", () => {
+    // Reading in one tab and typing in another is worth warning about as
+    // typing, whichever order the sockets happened to open in.
+    const readingFirst = buildRoster([
+      person("them", "Grace", "viewing"),
+      person("them", "Grace", "editing"),
+    ]);
+    const editingFirst = buildRoster([
+      person("them", "Grace", "editing"),
+      person("them", "Grace", "viewing"),
+    ]);
 
-      const present = await heartbeat(
-        7,
-        { id: "user-1", name: "Ada" },
-        "editing",
-      );
+    expect(readingFirst[0].mode).toBe("editing");
+    expect(editingFirst[0].mode).toBe("editing");
+  });
 
-      expect(redis.hset).toHaveBeenCalledWith("presence:7", {
-        "user-1": expect.stringContaining('"mode":"editing"'),
-      });
-      expect(redis.expire).toHaveBeenCalledWith(
-        "presence:7",
-        expect.any(Number),
-      );
-      expect(present).toEqual([
-        { userId: "user-2", name: "Grace", mode: "viewing" },
-      ]);
-    });
+  it("puts editors first, then sorts by name", () => {
+    const roster = buildRoster([
+      person("c", "Carol"),
+      person("a", "Alice"),
+      person("b", "Bob", "editing"),
+    ]);
 
-    it("returns an empty list rather than throwing when Redis is down", async () => {
-      vi.mocked(redis.hset).mockRejectedValue(new Error("unreachable"));
+    expect(roster.map((p) => p.name)).toEqual(["Bob", "Alice", "Carol"]);
+  });
 
-      await expect(
-        heartbeat(7, { id: "user-1", name: "Ada" }, "viewing"),
-      ).resolves.toEqual([]);
-    });
+  it("is empty when nobody else is here", () => {
+    expect(buildRoster([person("me", "Ada")], "me")).toEqual([]);
+    expect(buildRoster([])).toEqual([]);
+  });
+});
+
+describe("parseMode", () => {
+  it("reads editing, and treats everything else as viewing", () => {
+    expect(parseMode("editing")).toBe("editing");
+    for (const value of ["viewing", "", null, undefined, 1, "EDITING"]) {
+      expect(parseMode(value)).toBe("viewing");
+    }
   });
 });
